@@ -1,0 +1,6 @@
+{
+  "name": "NOD Online MIDP Workspace",
+  "description": "Master Information Delivery Plan (MIDP) register with ISO 19650 document naming dropdowns, code manager, delivery dashboard, and CSV/Excel sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

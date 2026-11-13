@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOD | Online MIDP Workspace · Naming Dropdowns</title>
+<style>
+:root{--navy:#14253d;--navy2:#213a5b;--blue:#2366a4;--pale:#f4f7fb;--border:#d9e2ed;--text:#263449;--muted:#6c7e90;--green:#197a54;--amber:#a36c06;--red:#b73b42}*{box-sizing:border-box}body{font:13px Calibri,Arial,sans-serif;margin:0;color:var(--text);background:#f3f6fa}header{height:63px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 22px;gap:12px}.brand{font-size:18px;font-weight:700}.brand small{display:block;font-size:11px;font-weight:400;color:#aec6e3;margin-top:3px}header .right{font-size:12px;color:#d4e2f3}.shell{padding:18px 20px;max-width:100vw}.heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:15px}.heading h1{font-size:21px;margin:0}.heading p{color:var(--muted);margin:4px 0 0}.actions{display:flex;flex-wrap:wrap;gap:7px}button,.upload{border:1px solid #c5d3e1;background:#fff;border-radius:6px;padding:8px 11px;cursor:pointer;color:var(--navy);font:inherit;font-weight:700;white-space:nowrap}button:hover,.upload:hover{background:#ecf5ff}button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}button.primary:hover{background:#194f82}.upload input{display:none}.notice{font-size:12px;color:#855400;background:#fff8e7;border:1px solid #f2dca6;padding:10px 13px;border-radius:7px;margin-bottom:15px}.stats{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:11px;margin-bottom:16px}.stat{background:#fff;border:1px solid var(--border);border-radius:9px;padding:13px 16px}.stat .num{font-size:26px;font-weight:700;color:var(--navy)}.stat .lab{font-size:12px;color:var(--muted);margin-top:2px}.toolbar{background:#fff;border:1px solid var(--border);border-radius:9px 9px 0 0;display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:12px}.field{display:flex;flex-direction:column;gap:5px;min-width:135px}.field label{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.3px}.field input,.field select{height:34px;border:1px solid #cbd6e4;border-radius:5px;padding:5px 8px;font:inherit;background:white;color:var(--text)}.field.search{flex:1;min-width:220px}.tabs{display:flex;gap:0;border-bottom:1px solid var(--border);padding-left:2px;background:#fff}.tab{border:none;border-radius:0;background:#fff;font-weight:700;color:#687b90;padding:13px 18px;border-bottom:3px solid transparent}.tab.active{color:var(--blue);border-bottom-color:var(--blue)}.sheet-wrap{overflow:auto;background:#fff;border:1px solid var(--border);border-top:0;max-height:65vh;min-height:285px}table.sheet{border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:2300px;width:100%;font-size:12px}table.sheet th,table.sheet td{border-right:1px solid #e1e8f0;border-bottom:1px solid #e1e8f0;padding:0;vertical-align:middle;height:38px}table.sheet th{background:#eaf0f8;color:#344a64;font-weight:700;position:sticky;top:0;z-index:2;text-align:left;padding:9px 8px;white-space:nowrap}table.sheet td.num-cell{background:#f1f5fa;text-align:center;color:#7d8fa2;font-weight:700;position:sticky;left:0;z-index:1;width:45px}table.sheet th:first-child{position:sticky;left:0;z-index:3;width:45px}table.sheet td input,table.sheet td select{width:100%;height:37px;display:block;border:1px solid transparent;background:transparent;outline:none;border-radius:0;padding:6px 8px;font:inherit;color:var(--text)}table.sheet td input:focus,table.sheet td select:focus{background:#eef6ff;border:1px solid #237dca;box-shadow:inset 0 0 0 1px #237dca}table.sheet tr:hover td:not(.num-cell){background:#f8fbff}table.sheet td .remove{color:#a53e46;display:block;width:100%;border:0;background:transparent;border-radius:0}table.sheet td .remove:hover{background:#ffeeee}.footer{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;padding:11px 15px;background:white;border:1px solid var(--border);border-top:0;color:var(--muted);font-size:12px;border-radius:0 0 8px 8px}.panel{background:white;border:1px solid var(--border);border-top:0;padding:23px;min-height:300px}.panel h2{font-size:17px;margin:0 0 15px}.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.bar-row{display:grid;grid-template-columns:125px 1fr 43px;align-items:center;gap:10px;margin:13px 0}.track{height:15px;background:#edf1f6;border-radius:99px;overflow:hidden}.fill{height:100%;background:#3578af;border-radius:99px}.muted{color:var(--muted)}.pw-card{border:1px dashed #c8d8e9;background:#f8fbff;padding:20px;border-radius:9px;max-width:710px;line-height:1.6}.pill{display:inline-block;padding:5px 8px;border-radius:5px;background:#fff1d6;color:#9a6500;font-weight:700}.hidden{display:none!important}@media(max-width:750px){header{height:auto}.shell{padding:10px}.stats{grid-template-columns:repeat(2,1fr)}.summary-grid{grid-template-columns:1fr}.heading h1{font-size:18px}}
+
+.project-controls{display:flex;gap:9px;align-items:end;flex-wrap:wrap;padding:13px 14px;margin-bottom:13px;background:#fff;border:1px solid var(--border);border-radius:9px}.project-controls .field{flex:1;min-width:240px}.project-controls select{font-size:14px;font-weight:700}.project-actions{display:flex;gap:7px;flex-wrap:wrap}.help{background:#edf6ff;border:1px solid #c9dff5;color:#2a526e;border-radius:7px;padding:10px 13px;margin-bottom:13px;font-size:12px;line-height:1.5}.help summary{cursor:pointer;font-weight:700}.help p{margin:8px 0 2px}
+
+.builder-btn{background:#edf6ff;border-color:#b5d5ef;color:#205a87}.builder-btn:hover{background:#dceefa}
+.doc-dialog{border:1px solid var(--border);border-radius:13px;padding:0;width:min(810px,95vw);max-height:88vh;box-shadow:0 20px 70px #172c4966;color:var(--text)}
+.doc-dialog::backdrop{background:#0a1728a6}.doc-content{padding:22px}.doc-header{display:flex;justify-content:space-between;gap:10px;align-items:start;margin-bottom:14px}.doc-header h2{margin:0;font-size:20px}.doc-sub{color:var(--muted);font-size:12px;margin-top:6px;line-height:1.5}
+.doc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.doc-grid .field{min-width:0}.doc-grid input,.doc-grid select{width:100%;height:38px}.doc-preview{font-family:Consolas,monospace;font-size:16px;letter-spacing:.3px;overflow-wrap:anywhere;padding:14px;background:#eaf3fc;border:1px solid #bdd7ee;border-radius:8px;font-weight:700;color:#163b5d;margin:14px 0 8px}.doc-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}.doc-check{font-size:12px;min-height:16px;color:#64748b}.doc-check.error{color:var(--red)}.doc-check.success{color:var(--green)}.doc-row-action{font-size:11px;padding:6px 8px}.doc-help{background:#f5f8fc;border-radius:8px;padding:10px 12px;margin:10px 0 16px;line-height:1.5}.doc-field-note{font-size:10px;color:var(--muted);margin-top:3px}.doc-builder-row{background:#fff;border:1px solid var(--border);padding:12px 14px;border-radius:9px;margin-bottom:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.doc-builder-row p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.doc-grid textarea{width:100%;min-height:108px;border:1px solid #cbd6e4;border-radius:5px;padding:8px;font:12px Consolas,monospace;resize:vertical}.doc-row-code{background:#f5faff!important}.doc-number-input{font-weight:700!important;color:#135681!important}.doc-preview-muted{color:#8b6b25}.doc-note{font-size:11px;color:#637689;margin-top:4px}@media(max-width:630px){.doc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.doc-content{padding:14px}}
+</style>
+</head>
+<body>
+<header><div class="brand">NOD <span style="font-weight:400;color:#a6c3de">| DIGITAL INFORMATION DELIVERY</span><small>Master Information Delivery Plan · Prototype Web Application · V5</small></div><div class="right" id="saveLabel">Local workspace</div></header>
+<main class="shell">
+<div class="heading"><div><h1>Master Information Delivery Plan</h1><p>Spreadsheet-style information delivery register · ISO 19650 project workflow</p></div><div class="actions"><button class="primary" id="addRow">+ Add Deliverable</button><button id="addFive">+ 5 Rows</button><label class="upload">Import CSV<input id="csvFile" type="file" accept=".csv,text/csv"></label><button id="exportCsv">Export CSV</button><button id="exportExcel">Export Excel (.xls)</button><button id="resetBtn">Reset Demo</button></div></div>
+<section class="project-controls"><div class="field"><label for="projectSelect">Active project — select a project to edit its MIDP</label><select id="projectSelect"></select></div><div class="project-actions"><button class="primary" id="addProject">+ New Project</button><button id="renameProject">Rename / Edit Project</button><button id="deleteProject">Delete Project</button></div></section>
+<section class="doc-builder-row"><div><strong>Document Number Builder · Dropdowns</strong><p>Choose Project, Phase, Element/System, Spatial Breakdown, Level, Information Type, Originator, Project Role and Number from dropdown menus. The Document Number is generated automatically. Each project has its own editable code lists.</p></div><div class="actions"><button id="manageCodes">⚙ Manage Naming Dropdowns</button><button class="primary" id="newNumber">+ Generate Document Number</button></div></section>
+<details class="help"><summary>How do I edit the webpage?</summary><p><strong>Edit the MIDP:</strong> select a project, click a cell and type. Press Tab to move to the next cell. Changes are automatically saved in this browser. Click <strong>+ Add Deliverable</strong> for more rows. Select the nine naming containers from dropdown lists; DOCUMENT NUMBER builds automatically. Use <strong>Manage Naming Dropdowns</strong> to add or remove codes for this project, or <strong>Build No.</strong> to select all nine codes in one popup. Purpose Code, Acceptance Code and Revision are stored separately. Use dropdown cells for Type, Status, Workstage and Task Team. Use <strong>+ New Project</strong> to create another independent MIDP, or <strong>Rename / Edit Project</strong> to change its name and code. Export CSV as a backup or to edit in Excel and reimport. <strong>Important:</strong> each browser has its own local data; opening an updated HTML copy does not automatically transfer data between browsers.</p></details>
+<div class="notice">Prototype: edits are automatically saved <strong>in this browser only</strong>. This HTML file does not yet support shared online access or a live ProjectWise connection. Use Export CSV for backups and migration. Export a backup before clearing browser data.</div>
+<section class="stats"><div class="stat"><div class="num" id="total">0</div><div class="lab">Total deliverables</div></div><div class="stat"><div class="num" id="issued">0</div><div class="lab">Issued / published</div></div><div class="stat"><div class="num" id="progress">0</div><div class="lab">In progress</div></div><div class="stat"><div class="num" id="overdue">0</div><div class="lab">Not yet issued</div></div></section>
+<div class="toolbar"><div class="field" style="min-width:200px"><label>Project name</label><input id="project" readonly></div><div class="field" style="min-width:115px"><label>Project code</label><input id="projectCode" readonly></div><div class="field search"><label>Search</label><input id="search" placeholder="Search document number, description or package..."></div><div class="field"><label>Originator</label><select id="teamFilter"><option value="">All originators</option></select></div><div class="field"><label>Status</label><select id="statusFilter"><option value="">All statuses</option></select></div><button id="clearFilters">Clear Filters</button></div>
+<div class="tabs"><button class="tab active" data-tab="midp">MIDP Register</button><button class="tab" data-tab="tidp">Task Team TIDP</button><button class="tab" data-tab="dashboard">Dashboard</button><button class="tab" data-tab="projectwise">ProjectWise Sync</button></div>
+<div id="gridPanel" class="sheet-wrap"><table class="sheet"><colgroup id="cols"></colgroup><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="dashPanel" class="panel hidden"><h2>Delivery Performance Dashboard</h2><div class="summary-grid"><section><strong>Deliverables by originator</strong><div id="teamBars"></div></section><section><strong>Issue performance</strong><div id="issueBars"></div></section></div></div>
+<div id="pwPanel" class="panel hidden"><h2>ProjectWise Integration</h2><div class="pw-card"><span class="pill">Not connected</span><p>The prototype can retain ProjectWise IDs internally from earlier versions, although they are not displayed among your requested MIDP columns. A live connection would require an approved ProjectWise API integration configured by your IT / ProjectWise administrator.</p><p><strong>Suggested first integration:</strong> read document number, revision and issue date from ProjectWise and match these to MIDP records. Keep planned delivery dates controlled by MIDP users.</p></div></div>
+<div class="footer"><span id="countLabel">0 rows</span><span>Tip: edit nine naming containers to generate Document Number · Use Build No. for guided entry · CSV import merges by Document Number</span></div>
+</main>
+<dialog id="numberDialog" class="doc-dialog" aria-labelledby="numberTitle">
+  <div class="doc-content">
+    <div class="doc-header"><div><h2 id="numberTitle">Document Number Builder</h2><div class="doc-sub">Populate the nine naming containers. The document number is assembled automatically with hyphens; purpose, acceptance and revision remain separate.</div></div><button type="button" id="closeBuilder" aria-label="Close">✕</button></div>
+    
+    <div id="builderHelp" class="doc-help"></div>
+    <div id="builderFields" class="doc-grid"></div>
+    <div class="doc-preview" id="numberPreview">—</div>
+    <div class="doc-check" id="numberValidation"></div>
+    <div class="doc-actions"><button type="button" id="cancelBuilder">Cancel</button><button class="primary" type="button" id="applyBuilder">Use Document Number</button></div>
+  </div>
+</dialog>
+<dialog id="codesDialog" class="doc-dialog" aria-labelledby="codesTitle">
+ <div class="doc-content"><div class="doc-header"><div><h2 id="codesTitle">Manage naming dropdown lists</h2><div class="doc-sub">Edit approved naming codes for the active project. Enter one code per line or separate with commas. Lists are saved in this browser with the project. Existing deliverable values are preserved.</div></div><button type="button" id="closeCodes">✕</button></div>
+ <div id="codesFields" class="doc-grid"></div><div class="doc-actions"><button id="cancelCodes">Cancel</button><button class="primary" id="saveCodes">Save Dropdown Lists</button></div>
+ </div>
+</dialog>
+<script>
+'use strict';
+const STORAGE='nod_midp_web_prototype_v2'; // Retain v2 storage so existing work is preserved
+const LEGACY='nod_midp_web_prototype_v1';
+const fields=[
+ ['packageItemNo','PACKAGE ITEM NO.',145,'text'],
+ ['type','TYPE',90,'type'],
+ ['documentNumber','DOCUMENT NUMBER',275,'text'],
+ ['description','DESCRIPTION',280,'text'],
+ ['status','STATUS',155,'status'],
+ ['workstage','WORKSTAGE',170,'workstage'],
+ ['package','PACKAGE',155,'text'],
+ ['packageSequence','PACKAGE SEQUENCE',175,'text'],
+ ['programmeReference','PROGRAMME REFERENCE',185,'text'],
+ ['dateIssued','DATE LAST ISSUED',165,'date'],
+ ['revisionIssued','REVISION AT LAST DATE OF ISSUE',215,'text'],
+ ['exchangeFormats','EXCHANGE FORMATS',185,'text'],
+ ['project','PROJECT',125,'text'],
+ ['phase','PHASE',120,'text'],
+ ['element','ELEMENT OR SYSTEM',185,'text'],
+ ['spatial','SPATIAL BREAKDOWN',190,'text'],
+ ['level','LEVEL',105,'text'],
+ ['informationType','INFORMATION TYPE',175,'text'],
+ ['originator','ORIGINATOR',155,'text'],
+ ['projectRole','PROJECT ROLE',155,'text'],
+ ['number','NUMBER',115,'text'],
+ ['purposeCode','PURPOSE CODE',155,'text'],
+ ['acceptanceCode','ACCEPTANCE CODE',185,'text'],
+ ['revision','REVISION',130,'text'],
+ ['referenceModel','REFERENCE MODEL',240,'text']
+];
+const OPTIONS={type:['','DR','M3','RP','SP','SH','SC','XX'],status:['','Not Started','In Progress','For Review','Shared','Published','Accepted','On Hold'],workstage:['','Concept','Preliminary Design','Detailed Design','Construction','Handover']};
+const NAMING_KEYS=['project','phase','element','spatial','level','informationType','originator','projectRole','number'];
+const NAMING_LABELS=['Project','Phase','Element or System','Spatial Breakdown','Level','Information Type','Originator','Project Role','Number'];
+const NAMING_HINTS=['e.g. CDRSOS','e.g. 0000','e.g. XX','e.g. ZZ','e.g. 000','e.g. DR','e.g. NOD','e.g. CE','e.g. 00001'];
+// The following values are illustrative starter codes, not a substitute for project-approved lists.
+const DEFAULT_CODES={
+ project:[],phase:['0000','0001','0002','A','B'],element:['XX','X'],spatial:['ZZ','XX','X'],
+ level:['000','00','ZZ','01','02'],informationType:['DR','M3','RP','SP','SH','SC','XX'],
+ originator:['NOD'],projectRole:['CE','AR','ST','ME','EL','LA','IM'],
+ number:Array.from({length:100},(_,i)=>String(i+1).padStart(5,'0'))
+};
+const uniqueCodes=xs=>[...new Set(xs.map(namingSegment).filter(Boolean))];
+function ensureCodeLists(p){
+ if(!p.codeLists)p.codeLists={};
+ for(const key of NAMING_KEYS){
+  if(!Array.isArray(p.codeLists[key]))p.codeLists[key]=[...DEFAULT_CODES[key]];
+  const fromRows=p.rows.map(r=>r[key]);
+  // Protect existing data even when its code was not in the starter list.
+  p.codeLists[key]=uniqueCodes([...p.codeLists[key],...fromRows]);
+ }
+ p.codeLists.project=uniqueCodes([p.code,...p.codeLists.project]);
+}
+function codesFor(key,selected=''){
+ const p=current();ensureCodeLists(p);
+ const vals=uniqueCodes([...(key==='project'?[p.code]:[]),...p.codeLists[key],selected]);
+ return vals;
+}
+function selectHTML(key,value,label='',extra=''){
+ const selected=namingSegment(value);const opts=codesFor(key,selected);
+ return `<select data-key="${h(key)}" aria-label="${h(label||key)}" title="Select a code; edit dropdown options using Manage Naming Dropdowns" ${extra}><option value="">— Select —</option>${opts.map(v=>`<option value="${h(v)}" ${v===selected?'selected':''}>${h(v)}</option>`).join('')}</select>`;
+}
+
+const namingSegment=value=>String(value??'').trim().toUpperCase().replace(/\s+/g,'');
+function buildNumber(r){return NAMING_KEYS.every(k=>namingSegment(r[k]))?NAMING_KEYS.map(k=>namingSegment(r[k])).join('-'):''}
+function namingValid(r){return NAMING_KEYS.every(k=>!r[k]||/^[A-Z0-9_]+$/.test(namingSegment(r[k])))}
+function populateFromNumber(r){
+ if(!r.project)r.project=current().code;
+ if(!r.informationType&&r.type)r.informationType=r.type;
+ const x=String(r.documentNumber||'').split('-');
+ if(x.length===9){NAMING_KEYS.forEach((k,i)=>{if(!r[k])r[k]=x[i]})}
+}
+const demo=[
+{sequence:1,taskSequence:1,type:'DR',documentNumber:'CDRSOS-0000-XX-ZZ-000-DR-NOD-CE-00101',description:'Road Layout',status:'Shared',workstage:'Detailed Design',package:'Phase A',packageSequence:1,programmeReference:'DD-001',plannedIssue:'2026-11-16',dateIssued:'2026-11-11',revisionIssued:'P01',exchangeFormats:'PDF, DWG',taskTeam:'Civil'},
+{sequence:2,taskSequence:2,type:'M3',documentNumber:'CDRSOS-0000-XX-ZZ-000-M3-NOD-CE-00201',description:'Civil 3D Model',status:'In Progress',workstage:'Detailed Design',package:'Phase A',packageSequence:2,programmeReference:'DD-002',plannedIssue:'2026-11-20',dateIssued:'',revisionIssued:'',exchangeFormats:'IFC, DWG',taskTeam:'Civil'},
+{sequence:3,taskSequence:1,type:'DR',documentNumber:'CDRSOS-0000-XX-ZZ-000-DR-NOD-EL-00301',description:'Street Lighting Layout',status:'In Progress',workstage:'Detailed Design',package:'Phase A',packageSequence:3,programmeReference:'DD-003',plannedIssue:'2026-11-10',dateIssued:'',revisionIssued:'',exchangeFormats:'PDF, DWG',taskTeam:'Electrical'},
+{sequence:4,taskSequence:1,type:'M3',documentNumber:'CDRSOS-0000-XX-ZZ-000-M3-NOD-LA-00401',description:'Landscape Model',status:'Not Started',workstage:'Detailed Design',package:'Phase B',packageSequence:1,programmeReference:'DD-004',plannedIssue:'2026-12-10',dateIssued:'',revisionIssued:'',exchangeFormats:'IFC',taskTeam:'Landscape'}
+];
+const $=id=>document.getElementById(id);
+const uid=()=>globalThis.crypto?.randomUUID?.()||'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+const h=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const newProject=(name,code,rows=[])=>({id:uid(),name,code,rows:rows.map(r=>({...r,_id:r._id||uid()}))});
+let state;
+try{state=JSON.parse(localStorage.getItem(STORAGE)||'null')}catch{}
+if(!state||!Array.isArray(state.projects)){
+ let old;try{old=JSON.parse(localStorage.getItem(LEGACY)||'null')}catch{}
+ const first=old&&Array.isArray(old.rows)?newProject(old.project||'Cork Docklands Roads, Streets and Open Spaces',old.projectCode||'CDRSOS',old.rows):newProject('Cork Docklands Roads, Streets and Open Spaces','CDRSOS',demo);
+ state={projects:[first,newProject('Kildare Sarto Road Social Housing','SARTO'),newProject('Vartry Water Treatment Plant','VARTRY'),newProject('Botanical Gardens Aquatic House','AQUATIC')],activeProjectId:first.id};
+}
+if(!state.projects.length){const p=newProject('New Project','NEW');state.projects.push(p);state.activeProjectId=p.id}
+if(!state.projects.some(p=>p.id===state.activeProjectId))state.activeProjectId=state.projects[0].id;
+// Preserve earlier multi-project records, mapping older columns into the requested structure.
+for(const p of state.projects){for(const r of p.rows){
+ if(r.packageItemNo===undefined)r.packageItemNo=r.sequence??'';
+ if(r.project===undefined)r.project=p.code;
+ if(r.informationType===undefined)r.informationType=r.type||'';
+ if(r.originator===undefined)r.originator='';
+ if(r.projectRole===undefined)r.projectRole=r.taskTeam||'';
+ if(r.number===undefined)r.number='';
+ if(r.phase===undefined)r.phase='';if(r.element===undefined)r.element='';if(r.spatial===undefined)r.spatial='';if(r.level===undefined)r.level='';
+ if(r.purposeCode===undefined)r.purposeCode='';if(r.acceptanceCode===undefined)r.acceptanceCode='';if(r.revision===undefined)r.revision='';if(r.referenceModel===undefined)r.referenceModel='';
+ if(r.documentNumber){const x=String(r.documentNumber).split('-');if(x.length===9)NAMING_KEYS.forEach((k,i)=>{if(!r[k])r[k]=x[i]})}
+ }}
+let tab='midp';
+const current=()=>state.projects.find(p=>p.id===state.activeProjectId);
+const rows=()=>current().rows;
+function save(){try{localStorage.setItem(STORAGE,JSON.stringify(state));$('saveLabel').textContent='✓ Saved in this browser'}catch(e){$('saveLabel').textContent='⚠ Save failed: browser storage full'}}
+function drawProjects(){
+ $('projectSelect').innerHTML=state.projects.map(p=>`<option value="${h(p.id)}" ${p.id===state.activeProjectId?'selected':''}>${h(p.code)} — ${h(p.name)}</option>`).join('');
+ $('project').value=current().name;$('projectCode').value=current().code;
+}
+function isIssued(r){return ['Shared','Published','Accepted'].includes(r.status)}
+function compute(){const data=rows();$('total').textContent=data.length;$('issued').textContent=data.filter(isIssued).length;$('progress').textContent=data.filter(r=>['In Progress','For Review'].includes(r.status)).length;$('overdue').textContent=data.filter(r=>!isIssued(r)).length}
+function updateFilters(){const team=$('teamFilter').value,status=$('statusFilter').value;const teams=[...new Set(rows().map(r=>r.originator).filter(Boolean))].sort();$('teamFilter').innerHTML='<option value="">All originators</option>'+teams.map(t=>`<option ${t===team?'selected':''} value="${h(t)}">${h(t)}</option>`).join('');const statuses=[...new Set([...OPTIONS.status.slice(1),...rows().map(r=>r.status).filter(Boolean)])];$('statusFilter').innerHTML='<option value="">All statuses</option>'+statuses.map(s=>`<option ${s===status?'selected':''} value="${h(s)}">${h(s)}</option>`).join('')}
+function filtered(){const q=$('search').value.toLowerCase().trim(),team=$('teamFilter').value,status=$('statusFilter').value;return rows().filter(r=>(!q||fields.some(([k])=>String(r[k]??'').toLowerCase().includes(q)))&&(!team||r.originator===team)&&(!status||r.status===status))}
+let builderRowId=null,builderData={};
+function openBuilder(rowId=null){builderRowId=rowId;const r=rowId?rows().find(x=>x._id===rowId):null;builderData=Object.fromEntries(NAMING_KEYS.map(k=>[k,r?.[k]||'']));
+ if(r?.documentNumber){const a=r.documentNumber.split('-');if(a.length===9)NAMING_KEYS.forEach((k,i)=>{if(!builderData[k])builderData[k]=a[i]})}
+ if(!builderData.project)builderData.project=current().code;
+ if(!builderData.informationType)builderData.informationType=r?.type||'DR';
+ drawBuilder();$('numberDialog').showModal();}
+function drawBuilder(){
+ $('builderHelp').textContent='Choose all nine naming containers using the dropdowns. Manage Naming Dropdowns controls the available codes per project. Purpose, Acceptance and Revision stay separate.';
+ $('builderFields').innerHTML=NAMING_KEYS.map((key,i)=>`<div class="field"><label for="seg-${key}">${i+1}. ${NAMING_LABELS[i]}</label>${selectHTML(key,builderData[key],NAMING_LABELS[i],`id="seg-${key}" data-segment="${key}"`)}<div class="doc-field-note">${i===0?'Select project code':'Project-specific codes'}</div></div>`).join('');refreshBuilder()
+}
+function validateBuilder(){
+ if(NAMING_KEYS.some(k=>!namingSegment(builderData[k])))return 'Select all nine naming containers.';
+ if(!namingValid(builderData))return 'Only letters, numbers and underscores are allowed inside containers.';
+ const n=buildNumber(builderData);
+ if(rows().some(r=>r._id!==builderRowId&&String(r.documentNumber||'').toUpperCase()===n))return 'This document number already exists in the selected project.';
+ return '';
+}
+function refreshBuilder(){
+ const n=buildNumber(builderData);$('numberPreview').textContent=n||'Select all nine containers';
+ const error=validateBuilder();$('numberValidation').textContent=error||'Ready — verify codes against the approved Project Information Standard.';
+ $('numberValidation').className='doc-check '+(error?'error':'success');$('applyBuilder').disabled=!!error;
+}
+$('builderFields').addEventListener('change',e=>{if(!e.target.dataset.segment)return;builderData[e.target.dataset.segment]=e.target.value;refreshBuilder()});
+// Edit each project's naming code lists without changing any existing MIDP rows.
+$('manageCodes').onclick=()=>{
+ const p=current();ensureCodeLists(p);$('codesTitle').textContent='Manage naming dropdowns — '+p.code;
+ $('codesFields').innerHTML=NAMING_KEYS.map((key,i)=>`<div class="field"><label for="codes-${key}">${NAMING_LABELS[i]}</label><textarea id="codes-${key}" data-code-key="${key}" spellcheck="false">${h(p.codeLists[key].join('\n'))}</textarea><div class="doc-field-note">${key==='number'?'One 5-digit code per line (initially 00001–00100)':'One code per line, no hyphens'}</div></div>`).join('');
+ $('codesDialog').showModal();
+};
+$('closeCodes').onclick=$('cancelCodes').onclick=()=>$('codesDialog').close();
+$('saveCodes').onclick=()=>{
+ const p=current(),lists={};
+ for(const key of NAMING_KEYS){
+  const raw=$('codes-'+key).value.split(/[\n,;]+/);const vals=uniqueCodes(raw);
+  if(vals.some(v=>!/^[A-Z0-9_]+$/.test(v))){alert('Invalid code in '+key+'. Use only letters, numbers or underscores (no hyphens).');return;}
+  if(key==='project'&&!vals.includes(p.code))vals.unshift(p.code);
+  lists[key]=vals;
+ }
+ p.codeLists=lists;save();render();$('codesDialog').close();
+};
+$('closeBuilder').onclick=$('cancelBuilder').onclick=()=>$('numberDialog').close();
+$('newNumber').onclick=()=>openBuilder();
+$('applyBuilder').onclick=()=>{const error=validateBuilder();if(error){alert(error);return}let r=builderRowId?rows().find(x=>x._id===builderRowId):null;if(!r){add(1);r=rows()[rows().length-1]}NAMING_KEYS.forEach(k=>r[k]=namingSegment(builderData[k]));r.documentNumber=buildNumber(r);r.type=r.informationType||r.type;save();render();$('numberDialog').close()};
+function drawGrid(){
+ const arr=filtered();
+ $('heads').innerHTML='<th>#</th>'+fields.map(f=>`<th>${h(f[1])}</th>`).join('')+'<th>ACTION</th>';
+ $('cols').innerHTML='<col style="width:45px">'+fields.map(f=>`<col style="width:${f[2]}px">`).join('')+'<col style="width:118px">';
+ $('rows').innerHTML=arr.map((r,i)=>`<tr data-id="${h(r._id)}"><td class="num-cell">${i+1}</td>${fields.map(([k,label,w,kind])=>`<td class="${NAMING_KEYS.includes(k)?'doc-row-code':''}">${NAMING_KEYS.includes(k)?selectHTML(k,r[k],label):OPTIONS[kind]?`<select data-key="${h(k)}" aria-label="${h(label)}">${[...new Set([...OPTIONS[kind],r[k]??''])].map(v=>`<option value="${h(v)}" ${v===(r[k]??'')?'selected':''}>${h(v)}</option>`).join('')}</select>`:`<input data-key="${h(k)}" aria-label="${h(label)}" type="${kind}" value="${h(r[k]??'')}" ${k==='documentNumber'?'class="doc-number-input" readonly title="Automatically generated from the nine dropdowns"':''}>`}</td>`).join('')}<td><button class="doc-row-action builder-btn" data-build="1">Build No.</button><button class="remove" data-remove="1" aria-label="Delete row">✕</button></td></tr>`).join('');
+ $('countLabel').textContent=`${h(current().code)} · Showing ${arr.length} of ${rows().length} deliverables${tab==='tidp'?' · TIDP view':''}`;
+}
+function drawDash(){const data=rows(),teams=[...new Set(data.map(r=>r.originator||'Unassigned'))].sort();let top=Math.max(1,...teams.map(t=>data.filter(r=>(r.originator||'Unassigned')===t).length));$('teamBars').innerHTML=teams.map(t=>{let n=data.filter(r=>(r.originator||'Unassigned')===t).length;return `<div class="bar-row"><span>${h(t)}</span><div class="track"><div class="fill" style="width:${100*n/top}%"></div></div><strong>${n}</strong></div>`}).join('')||'<p class="muted">No deliverables yet.</p>';const statuses=[...new Set([...OPTIONS.status.slice(1),...data.map(r=>r.status||'Unassigned')])];let items=statuses.map(s=>[s,data.filter(r=>(r.status||'Unassigned')===s).length]).filter(x=>x[1]);$('issueBars').innerHTML=items.map(([s,n])=>`<div class="bar-row"><span>${h(s)}</span><div class="track"><div class="fill" style="width:${100*n/Math.max(1,data.length)}%"></div></div><strong>${n}</strong></div>`).join('')||'<p class="muted">No deliverables yet.</p>'}
+function render(){ensureCodeLists(current());drawProjects();compute();updateFilters();drawGrid();drawDash()}
+function add(n=1){const data=rows();for(let i=0;i<n;i++)data.push({_id:uid(),packageItemNo:'',type:'DR',documentNumber:'',description:'',status:'Not Started',workstage:'',package:'',packageSequence:'',programmeReference:'',dateIssued:'',revisionIssued:'',exchangeFormats:'',project:current().code,phase:'',element:'',spatial:'',level:'',informationType:'DR',originator:'',projectRole:'',number:'',purposeCode:'',acceptanceCode:'',revision:'',referenceModel:''});save();render();if(tab!=='midp')document.querySelector('[data-tab="midp"]').click();$('gridPanel').scrollTop=$('gridPanel').scrollHeight}
+function clearFilters(){$('search').value='';$('teamFilter').value='';$('statusFilter').value=''}
+$('projectSelect').onchange=e=>{state.activeProjectId=e.target.value;clearFilters();save();render()};
+$('addProject').onclick=()=>{const name=prompt('Enter new project name:');if(name===null||!name.trim())return;const code=prompt('Enter project code (e.g. ABC123):');if(code===null||!code.trim())return;if(state.projects.some(p=>p.code.toLowerCase()===code.trim().toLowerCase())){alert('This project code already exists. Please use a unique code.');return}const p=newProject(name.trim(),code.trim().toUpperCase());state.projects.push(p);state.activeProjectId=p.id;clearFilters();save();render();};
+$('renameProject').onclick=()=>{const p=current();const name=prompt('Edit project name:',p.name);if(name===null||!name.trim())return;const code=prompt('Edit project code:',p.code);if(code===null||!code.trim())return;if(state.projects.some(other=>other.id!==p.id&&other.code.toLowerCase()===code.trim().toLowerCase())){alert('This project code is already used.');return}const previous=p.code;p.name=name.trim();p.code=code.trim().toUpperCase();ensureCodeLists(p);p.rows.forEach(r=>{if(r.project===previous){r.project=p.code;if(buildNumber(r))r.documentNumber=buildNumber(r)}});save();render()};
+$('deleteProject').onclick=()=>{const p=current();if(state.projects.length===1){alert('At least one project must remain. Add another project first.');return}if(!confirm(`Permanently delete project ${p.code} and its ${p.rows.length} MIDP records from this browser? Export a backup first.`))return;state.projects=state.projects.filter(x=>x.id!==p.id);state.activeProjectId=state.projects[0].id;clearFilters();save();render()};
+$('addRow').onclick=()=>add(1);$('addFive').onclick=()=>add(5);
+function commitCell(e,rerender=false){
+ const key=e.target.dataset.key;if(!key)return;
+ const r=rows().find(x=>x._id===e.target.closest('tr')?.dataset.id);if(!r)return;
+ const previous=r[key];r[key]=e.target.value;
+ if(key==='type')r.informationType=e.target.value;
+ if(key==='informationType')r.type=e.target.value;
+ if(NAMING_KEYS.includes(key)||key==='type'){
+  const doc=buildNumber(r);
+  if(doc&&rows().some(other=>other._id!==r._id&&other.documentNumber?.toUpperCase()===doc.toUpperCase())){
+   r[key]=previous;
+   if(key==='type')r.informationType=previous;
+   if(key==='informationType')r.type=previous;
+   alert('That combination already exists in this project. Choose a different code or number.');render();return;
+  }
+  r.documentNumber=buildNumber(r);
+  const field=e.target.closest('tr').querySelector('input[data-key="documentNumber"]');
+  if(field)field.value=r.documentNumber;
+ }
+ save();compute();if(rerender)render();
+}
+$('rows').addEventListener('change',e=>commitCell(e,true));
+$('rows').addEventListener('input',e=>{if(e.target.tagName!=='INPUT')return;commitCell(e,false)});
+$('rows').addEventListener('click',e=>{if(e.target.dataset.build){openBuilder(e.target.closest('tr')?.dataset.id);return}if(!e.target.dataset.remove)return;const id=e.target.closest('tr')?.dataset.id;if(!confirm('Delete this deliverable?'))return;current().rows=rows().filter(r=>r._id!==id);save();render()});
+['search','teamFilter','statusFilter'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',drawGrid));$('clearFilters').onclick=()=>{clearFilters();drawGrid()};
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));$('gridPanel').classList.toggle('hidden',tab==='dashboard'||tab==='projectwise');$('dashPanel').classList.toggle('hidden',tab!=='dashboard');$('pwPanel').classList.toggle('hidden',tab!=='projectwise');if(tab==='tidp'&&!$('teamFilter').value){const nonblank=rows().find(r=>r.originator)?.originator;if(nonblank)$('teamFilter').value=nonblank;}render()});
+function encodeCell(v){let s=String(v??'');return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
+function download(name,content,mime){const blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('exportCsv').onclick=()=>{let head=fields.map(f=>f[1]);let data=rows().map(r=>fields.map(f=>r[f[0]]??''));download((current().code||'MIDP')+'_MIDP.csv','\uFEFF'+[head,...data].map(row=>row.map(encodeCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')};
+$('exportExcel').onclick=()=>{const cells=row=>'<tr>'+row.map(v=>'<td style="mso-number-format:\'\\@\'">'+h(v)+'</td>').join('')+'</tr>';const html='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table>'+cells(fields.map(f=>f[1]))+rows().map(r=>cells(fields.map(f=>r[f[0]]??''))).join('')+'</table></body></html>';download((current().code||'MIDP')+'_MIDP.xls','\uFEFF'+html,'application/vnd.ms-excel;charset=utf-8')};
+function parseCSV(text){text=text.replace(/^\uFEFF/,'');const data=[];let row=[],s='',q=false;for(let i=0;i<text.length;i++){let c=text[i];if(c==='"'){if(q&&text[i+1]==='"'){s+='"';i++}else q=!q}else if(c===','&&!q){row.push(s);s=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&text[i+1]==='\n')i++;row.push(s);if(row.some(x=>x!==''))data.push(row);row=[];s=''}else s+=c}row.push(s);if(row.some(x=>x!==''))data.push(row);return data}
+$('csvFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const lines=parseCSV(await file.text());if(lines.length<2)throw Error('CSV has no data rows');const headers=lines[0].map(x=>x.trim().toUpperCase());const mapping=fields.map(f=>headers.indexOf(f[1]));if(mapping[2]<0)throw Error('CSV requires a DOCUMENT NUMBER column');let added=0,updated=0;for(const row of lines.slice(1)){let obj={};fields.forEach((f,i)=>{if(mapping[i]>=0)obj[f[0]]=row[mapping[i]]??''});if(!obj.documentNumber?.trim())continue;let existing=rows().find(r=>String(r.documentNumber||'').trim().toUpperCase()===obj.documentNumber.trim().toUpperCase());if(existing){Object.assign(existing,obj);updated++}else{rows().push({_id:uid(),project:current().code,...obj});added++}}save();render();alert(`CSV imported into ${current().code}. Added ${added}, updated ${updated} deliverables.`)}catch(err){alert('Import failed: '+err.message)}e.target.value=''};
+$('resetBtn').onclick=()=>{if(!confirm('Replace deliverables in the SELECTED PROJECT with demo records? Export a backup first.'))return;current().rows=demo.map(x=>({...x,_id:uid(),project:current().code}));current().rows.forEach(r=>{const a=r.documentNumber.split('-');if(a.length===9)NAMING_KEYS.forEach((k,i)=>r[k]=a[i]);});save();render()};
+render();save();
+</script>
+</body></html>
