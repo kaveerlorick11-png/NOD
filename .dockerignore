@@ -1,0 +1,11 @@
+node_modules
+dist
+dev-dist
+.git
+.env
+.env.*
+!.env.example
+.nod-workspace-data
+DRAFT_firestore.rules
+*.log
+.aistudio

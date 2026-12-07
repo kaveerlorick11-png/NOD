@@ -1,0 +1,32 @@
+{
+  "name": "nicholas-odwyer-midp-desktop",
+  "version": "1.0.0",
+  "description": "Nicholas O'Dwyer Information Delivery Plan (MIDP/TIDP) Desktop Client",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac dmg"
+  },
+  "build": {
+    "appId": "com.nicholasodwyer.midp",
+    "productName": "Nicholas ODwyer MIDP",
+    "directories": {
+      "output": "dist-desktop"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "../public/pwa-512x512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

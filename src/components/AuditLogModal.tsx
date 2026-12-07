@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { History, Download, Trash2, Search, UserCheck, PlusCircle, Edit3, XCircle } from 'lucide-react';
+import { History, Download, Search, UserCheck, PlusCircle, Edit3, XCircle } from 'lucide-react';
 import { AuditAction, AuditLogEntry, Project, UserRole } from '../types';
 import { exportAuditLogToCSV } from '../utils/helpers';
 
@@ -8,10 +8,8 @@ interface AuditLogModalProps {
   onClose: () => void;
   project: Project;
   currentUser: string;
-  onChangeUser: (newUser: string) => void;
   isAdmin: boolean;
   userRole?: UserRole;
-  onClearAuditLog: () => void;
 }
 
 const formatTimestamp = (iso: string): { date: string; time: string } => {
@@ -46,16 +44,12 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
   onClose,
   project,
   currentUser,
-  onChangeUser,
   isAdmin,
   userRole,
-  onClearAuditLog,
 }) => {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<'all' | AuditAction>('all');
   const [userFilter, setUserFilter] = useState<string>('all');
-  const [editingUser, setEditingUser] = useState(false);
-  const [userDraft, setUserDraft] = useState(currentUser);
 
   const entries: AuditLogEntry[] = useMemo(() => {
     return [...(project.auditLog || [])].sort(
@@ -96,15 +90,6 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
   }, [entries, search, actionFilter, userFilter]);
 
   if (!isOpen) return null;
-
-  const handleSaveUser = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = userDraft.trim();
-    if (cleaned) {
-      onChangeUser(cleaned);
-    }
-    setEditingUser(false);
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#0a1728]/60 backdrop-blur-[2px]">
@@ -164,54 +149,15 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
             </span>
           </div>
 
-          {/* Active User Identifier Control */}
+          {/* Authenticated User Attribution */}
           <div className="flex items-center gap-2 text-[12px]">
-            <span className="text-[#6c7e90] font-semibold">Recording changes as:</span>
-            {editingUser ? (
-              <form onSubmit={handleSaveUser} className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={userDraft}
-                  onChange={(e) => setUserDraft(e.target.value)}
-                  placeholder="User name or email..."
-                  autoFocus
-                  className="h-[28px] border border-[#237dca] rounded px-2 text-[12px] bg-white text-[#14253d] font-medium focus:outline-none w-[190px]"
-                />
-                <button
-                  type="submit"
-                  className="h-[28px] px-2.5 bg-[#2366a4] text-white rounded text-[11px] font-bold cursor-pointer border-0 hover:bg-[#194f82]"
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserDraft(currentUser);
-                    setEditingUser(false);
-                  }}
-                  className="h-[28px] px-2 bg-white border border-[#cbd6e4] text-[#6c7e90] rounded text-[11px] font-bold cursor-pointer hover:bg-[#f1f5fa]"
-                >
-                  Cancel
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-1.5 bg-white border border-[#cbd6e4] rounded-[6px] px-2.5 py-1">
-                <span className="font-bold text-[#14253d]">{currentUser}</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#eaf3fc] text-[#2366a4] font-bold">
-                  {userRole || (isAdmin ? 'Admin' : 'Contributor')}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserDraft(currentUser);
-                    setEditingUser(true);
-                  }}
-                  className="text-[11px] text-[#2366a4] hover:underline font-semibold bg-transparent border-0 cursor-pointer ml-1 p-0"
-                >
-                  Change User
-                </button>
-              </div>
-            )}
+            <span className="text-[#6c7e90] font-semibold">Verified attribution:</span>
+            <div className="flex items-center gap-1.5 bg-white border border-[#cbd6e4] rounded-[6px] px-2.5 py-1">
+              <span className="font-bold text-[#14253d]">{currentUser}</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#eaf3fc] text-[#2366a4] font-bold">
+                {userRole || (isAdmin ? 'Administrator' : 'Contributor')}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -387,15 +333,6 @@ export const AuditLogModal: React.FC<AuditLogModalProps> = ({
           </span>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {isAdmin && entries.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearAuditLog}
-                className="bg-white border border-[#f0c2c5] hover:bg-[#ffeeee] text-[#a53e46] rounded-[6px] px-3 py-2 text-[12px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Clear Log
-              </button>
-            )}
             <button
               type="button"
               onClick={() => exportAuditLogToCSV(project)}

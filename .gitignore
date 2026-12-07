@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+.nod-workspace-data/
+.nod-cf-data/
+.pw-credential-vault.enc.json
+.wrangler/

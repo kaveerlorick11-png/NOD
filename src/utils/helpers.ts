@@ -1,5 +1,4 @@
 import {
-  AppState,
   AuditAction,
   AuditLogEntry,
   DEFAULT_CODES,
@@ -13,11 +12,11 @@ import {
   WorkspaceUser,
 } from '../types';
 
-export const STORAGE_KEY = 'nod_midp_web_prototype_v2';
-export const LEGACY_KEY = 'nod_midp_web_prototype_v1';
-
 export const uid = (): string => {
-  return globalThis.crypto?.randomUUID?.() || 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  return (
+    globalThis.crypto?.randomUUID?.() ||
+    'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
+  );
 };
 
 export const namingSegment = (value: unknown): string => {
@@ -56,7 +55,7 @@ export const ensureCodeLists = (p: Project): void => {
     if (!Array.isArray(p.codeLists[key])) {
       p.codeLists[key] = [...DEFAULT_CODES[key]];
     }
-    const fromRows = p.rows.map((r) => r[key] as string);
+    const fromRows = (p.rows || []).map((r) => r[key] as string);
     p.codeLists[key] = uniqueCodes([...p.codeLists[key], ...fromRows]);
   }
 
@@ -73,14 +72,14 @@ export const codesFor = (p: Project, key: NamingKey, selected = ''): string[] =>
 
 export const DEMO_ROWS: Partial<Deliverable>[] = [
   {
-    packageItemNo: 1,
+    packageItemNo: '1',
     type: 'DR',
     documentNumber: 'CDRSOS-0000-XX-ZZ-000-DR-NOD-CE-00101',
     description: 'Road Layout',
     status: 'Shared',
     workstage: 'Detailed Design',
     package: 'Phase A',
-    packageSequence: 1,
+    packageSequence: '1',
     programmeReference: 'DD-001',
     plannedIssue: '2026-11-16',
     dateIssued: '2026-11-11',
@@ -91,14 +90,14 @@ export const DEMO_ROWS: Partial<Deliverable>[] = [
     taskTeam: 'Civil',
   },
   {
-    packageItemNo: 2,
+    packageItemNo: '2',
     type: 'M3',
     documentNumber: 'CDRSOS-0000-XX-ZZ-000-M3-NOD-CE-00201',
     description: 'Civil 3D Model',
     status: 'In Progress',
     workstage: 'Detailed Design',
     package: 'Phase A',
-    packageSequence: 2,
+    packageSequence: '2',
     programmeReference: 'DD-002',
     plannedIssue: '2026-11-20',
     dateIssued: '',
@@ -109,14 +108,14 @@ export const DEMO_ROWS: Partial<Deliverable>[] = [
     taskTeam: 'Civil',
   },
   {
-    packageItemNo: 3,
+    packageItemNo: '3',
     type: 'DR',
     documentNumber: 'CDRSOS-0000-XX-ZZ-000-DR-NOD-EL-00301',
     description: 'Street Lighting Layout',
     status: 'In Progress',
     workstage: 'Detailed Design',
     package: 'Phase A',
-    packageSequence: 3,
+    packageSequence: '3',
     programmeReference: 'DD-003',
     plannedIssue: '2026-11-10',
     dateIssued: '',
@@ -127,14 +126,14 @@ export const DEMO_ROWS: Partial<Deliverable>[] = [
     taskTeam: 'Electrical',
   },
   {
-    packageItemNo: 4,
+    packageItemNo: '4',
     type: 'M3',
     documentNumber: 'CDRSOS-0000-XX-ZZ-000-M3-NOD-LA-00401',
     description: 'Landscape Model',
     status: 'Not Started',
     workstage: 'Detailed Design',
     package: 'Phase B',
-    packageSequence: 1,
+    packageSequence: '1',
     programmeReference: 'DD-004',
     plannedIssue: '2026-12-10',
     dateIssued: '',
@@ -146,44 +145,89 @@ export const DEMO_ROWS: Partial<Deliverable>[] = [
   },
 ];
 
+const strOrEmpty = (v: unknown): string =>
+  v === null || v === undefined ? '' : String(v);
+
+const optStrOrUndefined = (v: unknown): string | undefined => {
+  if (v === null || v === undefined) return undefined;
+  const s = String(v);
+  return s ? s : undefined;
+};
+
+const optNumOrUndefined = (v: unknown, maxVal = 1000000): number | undefined => {
+  if (v === null || v === undefined || v === '') return undefined;
+  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  if (!Number.isFinite(n)) return undefined;
+  return Math.max(0, Math.min(maxVal, Math.round(n)));
+};
+
 export const createDeliverable = (
   projectCode: string,
   overrides: Partial<Deliverable> = {}
 ): Deliverable => {
+  const cleanProjectCode = strOrEmpty(projectCode);
+  const rawType = strOrEmpty(overrides.type);
+  const rawInfoType = strOrEmpty(overrides.informationType);
+  const resolvedType = rawType || rawInfoType || 'DR';
+  const resolvedInfoType = rawInfoType || rawType || 'DR';
+
   const d: Deliverable = {
-    _id: uid(),
-    packageItemNo: '',
-    type: overrides.informationType || overrides.type || 'DR',
-    documentNumber: '',
-    description: '',
-    status: 'Not Started',
-    workstage: '',
-    package: '',
-    packageSequence: '',
-    programmeReference: '',
-    dateIssued: '',
-    revisionIssued: '',
-    cdeDocumentRevision: overrides.cdeDocumentRevision || '',
-    cdeDocumentUrl: overrides.cdeDocumentUrl || '',
-    exchangeFormats: '',
-    project: projectCode,
-    phase: '',
-    element: '',
-    spatial: '',
-    level: '',
-    informationType: overrides.type || overrides.informationType || 'DR',
-    originator: '',
-    projectRole: '',
-    number: '',
-    purposeCode: '',
-    acceptanceCode: '',
-    revision: '',
-    referenceModel: '',
-    ...overrides,
+    _id: strOrEmpty(overrides._id) || uid(),
+    packageItemNo: strOrEmpty(overrides.packageItemNo),
+    type: resolvedType,
+    documentNumber: strOrEmpty(overrides.documentNumber),
+    description: strOrEmpty(overrides.description),
+    status: strOrEmpty(overrides.status) || 'Not Started',
+    workstage: strOrEmpty(overrides.workstage),
+    package: strOrEmpty(overrides.package),
+    packageSequence: strOrEmpty(overrides.packageSequence),
+    programmeReference: strOrEmpty(overrides.programmeReference),
+    dateIssued: strOrEmpty(overrides.dateIssued),
+    revisionIssued: strOrEmpty(overrides.revisionIssued),
+    cdeDocumentRevision: strOrEmpty(overrides.cdeDocumentRevision),
+    cdeDocumentUrl: strOrEmpty(overrides.cdeDocumentUrl),
+    exchangeFormats: strOrEmpty(overrides.exchangeFormats),
+    project: strOrEmpty(overrides.project) || cleanProjectCode,
+    phase: strOrEmpty(overrides.phase),
+    element: strOrEmpty(overrides.element),
+    spatial: strOrEmpty(overrides.spatial),
+    level: strOrEmpty(overrides.level),
+    informationType: resolvedInfoType,
+    originator: strOrEmpty(overrides.originator),
+    projectRole: strOrEmpty(overrides.projectRole),
+    number: strOrEmpty(overrides.number),
+    purposeCode: strOrEmpty(overrides.purposeCode),
+    acceptanceCode: strOrEmpty(overrides.acceptanceCode),
+    revision: strOrEmpty(overrides.revision),
+    referenceModel: strOrEmpty(overrides.referenceModel),
   };
 
+  const taskTeam = optStrOrUndefined(overrides.taskTeam);
+  if (taskTeam !== undefined) d.taskTeam = taskTeam;
+  const plannedIssue = optStrOrUndefined(overrides.plannedIssue);
+  if (plannedIssue !== undefined) d.plannedIssue = plannedIssue;
+  const sequence = optNumOrUndefined(overrides.sequence, 1000000);
+  if (sequence !== undefined) d.sequence = sequence;
+  const taskSequence = optNumOrUndefined(overrides.taskSequence, 1000000);
+  if (taskSequence !== undefined) d.taskSequence = taskSequence;
+  const projectWiseId = optStrOrUndefined(overrides.projectWiseId);
+  if (projectWiseId !== undefined) d.projectWiseId = projectWiseId;
+
+  const attachmentUrl = optStrOrUndefined(overrides.attachmentUrl);
+  if (attachmentUrl !== undefined) d.attachmentUrl = attachmentUrl;
+  const attachmentPath = optStrOrUndefined(overrides.attachmentPath);
+  if (attachmentPath !== undefined) d.attachmentPath = attachmentPath;
+  const attachmentName = optStrOrUndefined(overrides.attachmentName);
+  if (attachmentName !== undefined) d.attachmentName = attachmentName;
+  const attachmentType = optStrOrUndefined(overrides.attachmentType);
+  if (attachmentType !== undefined) d.attachmentType = attachmentType;
+  const attachmentSize = optNumOrUndefined(overrides.attachmentSize, 26214400);
+  if (attachmentSize !== undefined) d.attachmentSize = attachmentSize;
+  const attachmentUploadedAt = optStrOrUndefined(overrides.attachmentUploadedAt);
+  if (attachmentUploadedAt !== undefined) d.attachmentUploadedAt = attachmentUploadedAt;
+
   if (d.documentNumber) {
-    const parts = String(d.documentNumber).split('-');
+    const parts = d.documentNumber.split('-');
     if (parts.length === 9) {
       NAMING_KEYS.forEach((k, i) => {
         if (!d[k]) d[k] = parts[i];
@@ -196,137 +240,20 @@ export const createDeliverable = (
   return d;
 };
 
-export const newProject = (
-  name: string,
-  code: string,
-  rawRows: Partial<Deliverable>[] = []
-): Project => {
-  const cleanCode = namingSegment(code) || 'PROJ';
-  const rows: Deliverable[] = rawRows.map((r) =>
-    createDeliverable(cleanCode, {
-      ...r,
-      _id: r._id || uid(),
-    })
-  );
-
-  const proj: Project = {
-    id: uid(),
-    name: name.trim(),
-    code: cleanCode,
-    rows,
-    auditLog: [],
-  };
-  ensureCodeLists(proj);
-  return proj;
-};
-
-export const loadInitialState = (): AppState => {
-  let loaded: AppState | null = null;
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      loaded = JSON.parse(saved);
-    }
-  } catch (err) {
-    console.warn('Error reading from localStorage:', err);
-  }
-
-  if (!loaded || !Array.isArray(loaded.projects) || loaded.projects.length === 0) {
-    let legacyRows: Partial<Deliverable>[] | null = null;
-    let legacyName = 'Cork Docklands Roads, Streets and Open Spaces';
-    let legacyCode = 'CDRSOS';
-
-    try {
-      const legacyRaw = localStorage.getItem(LEGACY_KEY);
-      if (legacyRaw) {
-        const parsedLegacy = JSON.parse(legacyRaw);
-        if (Array.isArray(parsedLegacy?.rows)) {
-          legacyRows = parsedLegacy.rows;
-          if (parsedLegacy.project) legacyName = parsedLegacy.project;
-          if (parsedLegacy.projectCode) legacyCode = parsedLegacy.projectCode;
-        }
-      }
-    } catch {
-      // ignore
-    }
-
-    const first = newProject(legacyName, legacyCode, legacyRows || DEMO_ROWS);
-    const p2 = newProject('Kildare Sarto Road Social Housing', 'SARTO');
-    const p3 = newProject('Vartry Water Treatment Plant', 'VARTRY');
-    const p4 = newProject('Botanical Gardens Aquatic House', 'AQUATIC');
-
-    loaded = {
-      projects: [first, p2, p3, p4],
-      activeProjectId: first.id,
-    };
-  }
-
-  // Ensure all projects and deliverables have required fields & codeLists
-  for (const p of loaded.projects) {
-    ensureCodeLists(p);
-    if (!Array.isArray(p.auditLog)) {
-      p.auditLog = [];
-    }
-    p.rows = p.rows.map((r) => {
-      const d = createDeliverable(p.code, r);
-      if (!d.documentNumber && buildNumber(d)) {
-        d.documentNumber = buildNumber(d);
-      }
-      return d;
-    });
-  }
-
-  if (!loaded.projects.some((p) => p.id === loaded.activeProjectId)) {
-    loaded.activeProjectId = loaded.projects[0].id;
-  }
-
-  // Ensure workspace users & activeUserId exist
-  if (!Array.isArray(loaded.users) || loaded.users.length === 0) {
-    loaded.users = createDefaultUsers();
-  } else {
-    loaded.users = loaded.users.map((u) => ({
-      ...u,
-      permissions: {
-        ...defaultPermissionsForRole(u.role),
-        ...(u.permissions || {}),
-        // Enforce that only Administrator users can create new projects
-        canCreateProject: u.role === 'Administrator' ? (u.permissions?.canCreateProject ?? true) : false,
-      },
-    }));
-  }
-
-  if (!loaded.activeUserId || !loaded.users.some((u) => u.id === loaded.activeUserId)) {
-    loaded.activeUserId = loaded.users[0].id;
-  }
-
-  const validProjectIds = new Set(loaded.projects.map((p) => p.id));
-
-  if (!Array.isArray(loaded.favoriteProjectIds)) {
-    loaded.favoriteProjectIds = loaded.projects.slice(0, 2).map((p) => p.id);
-  } else {
-    loaded.favoriteProjectIds = loaded.favoriteProjectIds.filter((id) =>
-      validProjectIds.has(id)
-    );
-  }
-
-  if (!Array.isArray(loaded.recentProjectIds)) {
-    loaded.recentProjectIds = [loaded.activeProjectId];
-  } else {
-    loaded.recentProjectIds = loaded.recentProjectIds.filter((id) =>
-      validProjectIds.has(id)
-    );
-    if (loaded.recentProjectIds.length === 0) {
-      loaded.recentProjectIds = [loaded.activeProjectId];
-    }
-  }
-
-  return loaded;
-};
-
 export const defaultPermissionsForRole = (role: UserRole): UserPermissions => {
   if (role === 'Administrator') {
     return {
       canCreateProject: true,
+      canAddDeliverables: true,
+      canEditDeliverables: true,
+      canDeleteDeliverables: true,
+      canImportExport: true,
+      canManageSettings: true,
+    };
+  }
+  if (role === 'Project Manager') {
+    return {
+      canCreateProject: false,
       canAddDeliverables: true,
       canEditDeliverables: true,
       canDeleteDeliverables: true,
@@ -358,7 +285,7 @@ export const createDefaultUsers = (): WorkspaceUser[] => {
   const now = new Date().toISOString();
   return [
     {
-      id: uid(),
+      id: 'kaveerlorick11_gmail_com',
       name: 'Kaveer Lorick',
       email: 'kaveerlorick11@gmail.com',
       role: 'Administrator',
@@ -367,7 +294,16 @@ export const createDefaultUsers = (): WorkspaceUser[] => {
       addedAt: now,
     },
     {
-      id: uid(),
+      id: 'pm_nod_delivery_com',
+      name: 'Aoife Murphy',
+      email: 'pm@nod-delivery.com',
+      role: 'Project Manager',
+      team: 'Project Delivery',
+      permissions: defaultPermissionsForRole('Project Manager'),
+      addedAt: now,
+    },
+    {
+      id: 's_chen_nod_delivery_com',
       name: 'Sarah Chen',
       email: 's.chen@nod-delivery.com',
       role: 'Contributor',
@@ -376,7 +312,7 @@ export const createDefaultUsers = (): WorkspaceUser[] => {
       addedAt: now,
     },
     {
-      id: uid(),
+      id: 'l_oconnor_nod_delivery_com',
       name: "Liam O'Connor",
       email: 'l.oconnor@nod-delivery.com',
       role: 'Viewer',
@@ -385,16 +321,6 @@ export const createDefaultUsers = (): WorkspaceUser[] => {
       addedAt: now,
     },
   ];
-};
-
-export const saveState = (state: AppState): boolean => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
-  } catch (e) {
-    console.error('Failed to save to localStorage:', e);
-    return false;
-  }
 };
 
 export const encodeCell = (v: unknown): string => {
@@ -435,6 +361,38 @@ export const parseCSV = (text: string): string[][] => {
   row.push(s);
   if (row.some((x) => x !== '')) data.push(row);
   return data;
+};
+
+const decodeXmlEntities = (s: string): string =>
+  s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+
+export const parseSpreadsheetImport = (text: string): string[][] => {
+  const clean = text.replace(/^\uFEFF/, '').trimStart();
+  if (/^<(?:html|table)\b/i.test(clean) || /<table[\s>]/i.test(clean.slice(0, 500))) {
+    const rows: string[][] = [];
+    const trMatches = clean.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
+    for (const tr of trMatches) {
+      const cells: string[] = [];
+      const tdRegex = /<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = tdRegex.exec(tr)) !== null) {
+        const inner = m[1].replace(/<[^>]+>/g, '');
+        cells.push(decodeXmlEntities(inner));
+      }
+      if (cells.some((c) => c.trim() !== '')) {
+        rows.push(cells);
+      }
+    }
+    if (rows.length > 0) return rows;
+  }
+  return parseCSV(text);
 };
 
 export const downloadFile = (name: string, content: string, mime: string): void => {

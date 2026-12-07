@@ -1,0 +1,2299 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function emailToKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && userEmail() == 'kaveerlorick11@gmail.com';
+    }
+
+    function hasMemberRecord() {
+      return exists(/databases/$(database)/documents/workspaceMembers/$(emailToKey(userEmail())));
+    }
+
+    function memberRecordData() {
+      return get(/databases/$(database)/documents/workspaceMembers/$(emailToKey(userEmail()))).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isVerifiedUser()
+          && hasMemberRecord()
+          && 'role' in memberRecordData()
+          && memberRecordData().role == 'Administrator');
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 254));
+    }
+
+    function optStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function optNum(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function optDelivStr(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function optDelivNum(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function optDelivStrOrNum(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen)
+        || (data[field] is number && data[field] >= 0 && data[field] <= 1000000);
+    }
+
+    function hasPermissionsMap(perms) {
+      return perms is map
+        && perms.keys().hasAll([
+          'canCreateProject',
+          'canAddDeliverables',
+          'canEditDeliverables',
+          'canDeleteDeliverables',
+          'canImportExport',
+          'canManageSettings'
+        ])
+        && perms.keys().hasOnly([
+          'canCreateProject',
+          'canAddDeliverables',
+          'canEditDeliverables',
+          'canDeleteDeliverables',
+          'canImportExport',
+          'canManageSettings'
+        ])
+        && perms.canCreateProject is bool
+        && perms.canAddDeliverables is bool
+        && perms.canEditDeliverables is bool
+        && perms.canDeleteDeliverables is bool
+        && perms.canImportExport is bool
+        && perms.canManageSettings is bool;
+    }
+
+    function isValidCodeLists(cl) {
+      return cl is map
+        && cl.keys().hasOnly([
+          'project',
+          'phase',
+          'element',
+          'spatial',
+          'level',
+          'informationType',
+          'originator',
+          'projectRole',
+          'number'
+        ])
+        && (!('project' in cl) || isBoundedStringList(cl.project, 200))
+        && (!('phase' in cl) || isBoundedStringList(cl.phase, 200))
+        && (!('element' in cl) || isBoundedStringList(cl.element, 200))
+        && (!('spatial' in cl) || isBoundedStringList(cl.spatial, 200))
+        && (!('level' in cl) || isBoundedStringList(cl.level, 200))
+        && (!('informationType' in cl) || isBoundedStringList(cl.informationType, 200))
+        && (!('originator' in cl) || isBoundedStringList(cl.originator, 200))
+        && (!('projectRole' in cl) || isBoundedStringList(cl.projectRole, 200))
+        && (!('number' in cl) || isBoundedStringList(cl.number, 500));
+    }
+
+    function hasProject(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId));
+    }
+
+    function projectData(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data;
+    }
+
+    function hasCdeConfig(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId)/cdeConfig/projectwise);
+    }
+
+    function cdeConfigData(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)/cdeConfig/projectwise).data;
+    }
+
+    function hasOverrideKey(mp, k) {
+      return k is string && k.size() > 0 && k in mp && mp[k] is map;
+    }
+
+    function projectOverrideKey(projData) {
+      return ('memberPermissions' in projData && projData.memberPermissions is map)
+        ? (
+            hasOverrideKey(projData.memberPermissions, emailToKey(userEmail()))
+              ? emailToKey(userEmail())
+              : (
+                  hasOverrideKey(projData.memberPermissions, userEmail())
+                    ? userEmail()
+                    : (
+                        hasOverrideKey(projData.memberPermissions, request.auth.uid)
+                          ? request.auth.uid
+                          : ''
+                      )
+                )
+          )
+        : '';
+    }
+
+    function hasProjectMemberOverrideDoc(projData) {
+      return projectOverrideKey(projData) != '';
+    }
+
+    function projectOverrideDoc(projData) {
+      return projData.memberPermissions[projectOverrideKey(projData)];
+    }
+
+    function isOverrideEnabled(override) {
+      return !('enabled' in override) || override.enabled == true;
+    }
+
+    function isProjectOwnerDoc(projData) {
+      return isVerifiedUser()
+        && 'ownerUid' in projData
+        && projData.ownerUid is string
+        && projData.ownerUid.size() > 0
+        && projData.ownerUid == request.auth.uid;
+    }
+
+    function isProjectOwner(projectId) {
+      return isVerifiedUser()
+        && hasProject(projectId)
+        && isProjectOwnerDoc(projectData(projectId));
+    }
+
+    function isProjectMemberDoc(projData) {
+      return isVerifiedUser()
+        && (
+          isProjectOwnerDoc(projData)
+          || (
+            'memberEmails' in projData
+            && projData.memberEmails is list
+            && userEmail() in projData.memberEmails
+            && (
+              !hasProjectMemberOverrideDoc(projData)
+              || isOverrideEnabled(projectOverrideDoc(projData))
+            )
+          )
+          || (
+            'projectManagerEmails' in projData
+            && projData.projectManagerEmails is list
+            && userEmail() in projData.projectManagerEmails
+            && (
+              !hasProjectMemberOverrideDoc(projData)
+              || isOverrideEnabled(projectOverrideDoc(projData))
+            )
+          )
+          || (
+            hasProjectMemberOverrideDoc(projData)
+            && isOverrideEnabled(projectOverrideDoc(projData))
+          )
+        );
+    }
+
+    function isProjectMember(projectId) {
+      return isVerifiedUser()
+        && hasProject(projectId)
+        && isProjectMemberDoc(projectData(projectId));
+    }
+
+    function memberHasPerm(permKey) {
+      return isVerifiedUser()
+        && hasMemberRecord()
+        && 'permissions' in memberRecordData()
+        && memberRecordData().permissions is map
+        && permKey in memberRecordData().permissions
+        && memberRecordData().permissions[permKey] == true;
+    }
+
+    function isProjectManagerDoc(projData) {
+      return isVerifiedUser() && (
+        isProjectOwnerDoc(projData)
+        || (
+          !hasProjectMemberOverrideDoc(projData)
+          && 'projectManagerEmails' in projData
+          && projData.projectManagerEmails is list
+          && userEmail() in projData.projectManagerEmails
+        )
+        || (
+          hasProjectMemberOverrideDoc(projData)
+          && isOverrideEnabled(projectOverrideDoc(projData))
+          && (
+            (
+              'role' in projectOverrideDoc(projData)
+              && projectOverrideDoc(projData).role in ['Administrator', 'Project Manager']
+            )
+            || (
+              'permissions' in projectOverrideDoc(projData)
+              && projectOverrideDoc(projData).permissions is map
+              && 'canManageSettings' in projectOverrideDoc(projData).permissions
+              && projectOverrideDoc(projData).permissions.canManageSettings == true
+            )
+          )
+        )
+        || (
+          isProjectMemberDoc(projData)
+          && !hasProjectMemberOverrideDoc(projData)
+          && hasMemberRecord()
+          && 'role' in memberRecordData()
+          && memberRecordData().role in ['Administrator', 'Project Manager']
+        )
+      );
+    }
+
+    function isProjectManager(projectId) {
+      return isVerifiedUser()
+        && hasProject(projectId)
+        && isProjectManagerDoc(projectData(projectId));
+    }
+
+    function projectDocHasPerm(projData, permKey) {
+      return isVerifiedUser()
+        && (
+          isProjectOwnerDoc(projData)
+          || (
+            hasProjectMemberOverrideDoc(projData)
+            && isOverrideEnabled(projectOverrideDoc(projData))
+            && (
+              (
+                'role' in projectOverrideDoc(projData)
+                && projectOverrideDoc(projData).role == 'Administrator'
+              )
+              || (
+                'permissions' in projectOverrideDoc(projData)
+                && projectOverrideDoc(projData).permissions is map
+                && permKey in projectOverrideDoc(projData).permissions
+                && projectOverrideDoc(projData).permissions[permKey] == true
+              )
+              || (
+                !('permissions' in projectOverrideDoc(projData))
+                && memberHasPerm(permKey)
+              )
+            )
+          )
+          || (!hasProjectMemberOverrideDoc(projData) && memberHasPerm(permKey))
+        );
+    }
+
+    function isUnrestrictedManagerForPerm(projData, permKey) {
+      return isProjectManagerDoc(projData)
+        && (
+          !hasProjectMemberOverrideDoc(projData)
+          || !('permissions' in projectOverrideDoc(projData))
+          || !(permKey in projectOverrideDoc(projData).permissions)
+          || projectOverrideDoc(projData).permissions[permKey] == true
+        );
+    }
+
+    function canManageDeliverableWithProject(projData, permKey) {
+      return isProjectOwnerDoc(projData)
+        || isUnrestrictedManagerForPerm(projData, permKey)
+        || (
+          isProjectMemberDoc(projData)
+          && projectDocHasPerm(projData, permKey)
+        );
+    }
+
+    function canCreateDeliverableWithProject(projData, incomingData) {
+      return (
+        isProjectOwnerDoc(projData)
+        || isUnrestrictedManagerForPerm(projData, 'canAddDeliverables')
+        || (
+          isProjectMemberDoc(projData)
+          && projectDocHasPerm(projData, 'canAddDeliverables')
+        )
+      ) && (
+        incomingData.ownerUid == request.auth.uid
+        || (
+          'ownerUid' in projData
+          && projData.ownerUid is string
+          && incomingData.ownerUid == projData.ownerUid
+        )
+      );
+    }
+
+    function canMutateAnyDeliverableWithProject(projData) {
+      return isProjectOwnerDoc(projData)
+        || isProjectManagerDoc(projData)
+        || (
+          isProjectMemberDoc(projData)
+          && (
+            projectDocHasPerm(projData, 'canAddDeliverables')
+            || projectDocHasPerm(projData, 'canEditDeliverables')
+            || projectDocHasPerm(projData, 'canDeleteDeliverables')
+          )
+        );
+    }
+
+    function isValidProjectWiseConfig(pw) {
+      return pw is map
+        && pw.keys().hasAll([
+          'enabled',
+          'serverUrl',
+          'datasource',
+          'workAreaPath',
+          'workAreaId',
+          'syncDirection',
+          'autoMatchDocNumbers',
+          'status'
+        ])
+        && pw.keys().hasOnly([
+          'enabled',
+          'serverUrl',
+          'datasource',
+          'workAreaPath',
+          'workAreaId',
+          'syncDirection',
+          'autoMatchDocNumbers',
+          'status',
+          'lastTestedAt'
+        ])
+        && pw.enabled is bool
+        && pw.serverUrl is string && pw.serverUrl.size() <= 300
+        && pw.datasource is string && pw.datasource.size() <= 160
+        && pw.workAreaPath is string && pw.workAreaPath.size() <= 400
+        && pw.workAreaId is string && pw.workAreaId.size() <= 128
+        && pw.syncDirection in ['pull', 'bidirectional', 'manual']
+        && pw.autoMatchDocNumbers is bool
+        && pw.status in ['disconnected', 'configured', 'connected']
+        && optStr(pw, 'lastTestedAt', 64);
+    }
+
+    function isValidMemberPermissionsMap(mp) {
+      return mp is map && mp.size() <= 100;
+    }
+
+    function isValidBackupSettings(bs) {
+      return bs is map
+        && bs.keys().hasAll([
+          'autoSnapshotEnabled',
+          'snapshotIntervalMinutes',
+          'maxLocalSnapshots',
+          'preferredExportFormat',
+          'includeAuditLogsInBackup'
+        ])
+        && bs.keys().hasOnly([
+          'autoSnapshotEnabled',
+          'snapshotIntervalMinutes',
+          'maxLocalSnapshots',
+          'preferredExportFormat',
+          'includeAuditLogsInBackup',
+          'lastSnapshotAt'
+        ])
+        && bs.autoSnapshotEnabled is bool
+        && bs.snapshotIntervalMinutes is number && bs.snapshotIntervalMinutes in [5, 15, 30, 60]
+        && bs.maxLocalSnapshots is number && bs.maxLocalSnapshots in [3, 5, 10]
+        && bs.preferredExportFormat in ['json', 'csv', 'xls']
+        && bs.includeAuditLogsInBackup is bool
+        && optStr(bs, 'lastSnapshotAt', 64);
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, memberKey) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'email',
+          'role',
+          'permissions',
+          'adminEmails',
+          'addedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'uid',
+          'name',
+          'email',
+          'role',
+          'team',
+          'permissions',
+          'adminEmails',
+          'addedAt',
+          'updatedAt'
+        ])
+        && data.id == memberKey
+        && isValidId(data.id)
+        && optStr(data, 'uid', 128)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.role in ['Administrator', 'Project Manager', 'Contributor', 'Viewer']
+        && optStr(data, 'team', 80)
+        && hasPermissionsMap(data.permissions)
+        && (data.role == 'Administrator' || data.permissions.canCreateProject == false)
+        && isBoundedStringList(data.adminEmails, 50)
+        && data.adminEmails.size() >= 1
+        && data.addedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'code',
+          'environment',
+          'ownerUid',
+          'memberEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'code',
+          'environment',
+          'clientName',
+          'informationManager',
+          'standard',
+          'codeLists',
+          'ownerUid',
+          'memberEmails',
+          'projectManagerEmails',
+          'memberPermissions',
+          'projectWise',
+          'deliverableCount',
+          'issuedCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == projectId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.environment in ['production', 'testing']
+        && optStr(data, 'clientName', 160)
+        && optStr(data, 'informationManager', 160)
+        && optStr(data, 'standard', 120)
+        && (!('codeLists' in data) || isValidCodeLists(data.codeLists))
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.memberEmails.size() >= 1
+        && (!('projectManagerEmails' in data) || isBoundedStringList(data.projectManagerEmails, 50))
+        && (!('memberPermissions' in data) || isValidMemberPermissionsMap(data.memberPermissions))
+        && (!('projectWise' in data) || isValidProjectWiseConfig(data.projectWise))
+        && optNum(data, 'deliverableCount', 0, 100000)
+        && optNum(data, 'issuedCount', 0, 100000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectUpdate(incomingData, existingData, projectId) {
+      return !incomingData.diff(existingData).affectedKeys().hasAny(['id', 'ownerUid', 'createdAt'])
+        && (!('id' in incomingData) || (incomingData.id == projectId && isValidId(incomingData.id)))
+        && (!('id' in existingData) || incomingData.id == existingData.id)
+        && (!('ownerUid' in existingData) || incomingData.ownerUid == existingData.ownerUid)
+        && (!('createdAt' in existingData) || incomingData.createdAt == existingData.createdAt)
+        && incomingData.updatedAt == request.time
+        && incomingData.name is string && incomingData.name.size() >= 1 && incomingData.name.size() <= 200
+        && incomingData.code is string && incomingData.code.size() >= 1 && incomingData.code.size() <= 64
+        && (!('environment' in incomingData) || incomingData.environment in ['production', 'testing'])
+        && isBoundedStringList(incomingData.memberEmails, 100)
+        && incomingData.memberEmails.size() >= 1
+        && (!incomingData.diff(existingData).affectedKeys().hasAny(['projectManagerEmails'])
+          || !('projectManagerEmails' in incomingData)
+          || isBoundedStringList(incomingData.projectManagerEmails, 50))
+        && (!incomingData.diff(existingData).affectedKeys().hasAny(['memberPermissions'])
+          || !('memberPermissions' in incomingData)
+          || isValidMemberPermissionsMap(incomingData.memberPermissions))
+        && (!incomingData.diff(existingData).affectedKeys().hasAny(['codeLists'])
+          || !('codeLists' in incomingData)
+          || isValidCodeLists(incomingData.codeLists))
+        && (!incomingData.diff(existingData).affectedKeys().hasAny(['projectWise'])
+          || !('projectWise' in incomingData)
+          || isValidProjectWiseConfig(incomingData.projectWise))
+        && optNum(incomingData, 'deliverableCount', 0, 100000)
+        && optNum(incomingData, 'issuedCount', 0, 100000);
+    }
+
+    function isValidDeliverableValueConstraints(data) {
+      return optDelivStrOrNum(data, 'packageItemNo', 40)
+        && optDelivStr(data, 'type', 20)
+        && optDelivStr(data, 'documentNumber', 160)
+        && optDelivStr(data, 'description', 500)
+        && optDelivStr(data, 'status', 40)
+        && optDelivStr(data, 'workstage', 80)
+        && optDelivStr(data, 'package', 120)
+        && optDelivStrOrNum(data, 'packageSequence', 40)
+        && optDelivStr(data, 'programmeReference', 80)
+        && optDelivStr(data, 'dateIssued', 32)
+        && optDelivStr(data, 'revisionIssued', 32)
+        && optDelivStr(data, 'cdeDocumentRevision', 40)
+        && optDelivStr(data, 'cdeDocumentUrl', 2000)
+        && optDelivStr(data, 'exchangeFormats', 160)
+        && optDelivStr(data, 'project', 40)
+        && optDelivStr(data, 'phase', 40)
+        && optDelivStr(data, 'element', 40)
+        && optDelivStr(data, 'spatial', 40)
+        && optDelivStr(data, 'level', 40)
+        && optDelivStr(data, 'informationType', 40)
+        && optDelivStr(data, 'originator', 40)
+        && optDelivStr(data, 'projectRole', 40)
+        && optDelivStr(data, 'number', 40)
+        && optDelivStr(data, 'purposeCode', 40)
+        && optDelivStr(data, 'acceptanceCode', 40)
+        && optDelivStr(data, 'revision', 40)
+        && optDelivStr(data, 'referenceModel', 240)
+        && optDelivStr(data, 'taskTeam', 80)
+        && optDelivStr(data, 'plannedIssue', 32)
+        && optDelivNum(data, 'sequence', 0, 1000000)
+        && optDelivNum(data, 'taskSequence', 0, 1000000)
+        && optDelivStr(data, 'projectWiseId', 128)
+        && optDelivStr(data, 'cdeVerificationStatus', 48)
+        && optDelivStr(data, 'cdeLastSyncedAt', 64)
+        && optDelivStr(data, 'attachmentUrl', 2000)
+        && optDelivStr(data, 'attachmentPath', 400)
+        && optDelivStr(data, 'attachmentName', 200)
+        && optDelivStr(data, 'attachmentType', 120)
+        && optDelivNum(data, 'attachmentSize', 0, 26214400)
+        && optDelivStr(data, 'attachmentUploadedAt', 64)
+        && optDelivStr(data, 'updatedByUid', 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeliverableFields(data) {
+      return data.keys().hasOnly([
+          '_id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'packageItemNo',
+          'type',
+          'documentNumber',
+          'description',
+          'status',
+          'workstage',
+          'package',
+          'packageSequence',
+          'programmeReference',
+          'dateIssued',
+          'revisionIssued',
+          'cdeDocumentRevision',
+          'cdeDocumentUrl',
+          'exchangeFormats',
+          'project',
+          'phase',
+          'element',
+          'spatial',
+          'level',
+          'informationType',
+          'originator',
+          'projectRole',
+          'number',
+          'purposeCode',
+          'acceptanceCode',
+          'revision',
+          'referenceModel',
+          'taskTeam',
+          'plannedIssue',
+          'sequence',
+          'taskSequence',
+          'projectWiseId',
+          'cdeVerificationStatus',
+          'cdeLastSyncedAt',
+          'attachmentUrl',
+          'attachmentPath',
+          'attachmentName',
+          'attachmentType',
+          'attachmentSize',
+          'attachmentUploadedAt',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidDeliverableValueConstraints(data);
+    }
+
+    function isValidDeliverable(data, projectId, deliverableId) {
+      return data.keys().hasAll(['_id', 'projectId', 'ownerUid', 'memberEmails', 'createdAt', 'updatedAt'])
+        && isValidDeliverableFields(data)
+        && data._id == deliverableId
+        && isValidId(data._id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDeliverableUpdate(incomingData, existingData, projectId, deliverableId) {
+      return isValidDeliverableValueConstraints(incomingData)
+        && !incomingData.diff(existingData).affectedKeys().hasAny(['_id', 'projectId', 'ownerUid', 'createdAt'])
+        && (!('_id' in incomingData) || (incomingData._id == deliverableId && isValidId(incomingData._id)))
+        && (!('_id' in existingData) || incomingData._id == existingData._id)
+        && (!('projectId' in incomingData) || (incomingData.projectId == projectId && isValidId(incomingData.projectId)))
+        && (!('projectId' in existingData) || incomingData.projectId == existingData.projectId)
+        && (!('ownerUid' in existingData) || incomingData.ownerUid == existingData.ownerUid)
+        && (!('createdAt' in existingData) || incomingData.createdAt == existingData.createdAt)
+        && (!incomingData.diff(existingData).affectedKeys().hasAny(['updatedByUid'])
+          || !('updatedByUid' in incomingData)
+          || incomingData.updatedByUid == request.auth.uid)
+        && (!('memberEmails' in incomingData) || isBoundedStringList(incomingData.memberEmails, 100));
+    }
+
+    function isValidAuditLog(data, projectId, auditId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'timestamp',
+          'user',
+          'userRole',
+          'action',
+          'documentNumber',
+          'summary',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'timestamp',
+          'user',
+          'userRole',
+          'action',
+          'deliverableId',
+          'documentNumber',
+          'description',
+          'field',
+          'oldValue',
+          'newValue',
+          'summary',
+          'createdAt'
+        ])
+        && data.id == auditId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && data.user is string && data.user.size() >= 1 && data.user.size() <= 254
+        && data.userRole in ['Administrator', 'Project Manager', 'Contributor', 'Viewer']
+        && data.action in ['added', 'edited', 'deleted']
+        && optStr(data, 'deliverableId', 128)
+        && data.documentNumber is string && data.documentNumber.size() <= 160
+        && optStr(data, 'description', 500)
+        && optStr(data, 'field', 80)
+        && optStr(data, 'oldValue', 2000)
+        && optStr(data, 'newValue', 2000)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // ProjectWise CDE Entity Validation Blueprints
+    // ---------------------------------------------------------
+
+    function isValidCdeConfig(data, projectId, configId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'enabled',
+          'serverUrl',
+          'authMethod',
+          'repositoryId',
+          'syncFrequency',
+          'allowWriteBack',
+          'allowTemplateCreation',
+          'hasSavedCredentials',
+          'credentialStorageMode',
+          'status',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'enabled',
+          'serverUrl',
+          'authMethod',
+          'usernameHint',
+          'repositoryId',
+          'classDisplayLabel',
+          'environmentName',
+          'rootFolder',
+          'rootFolderGuid',
+          'syncFrequency',
+          'allowWriteBack',
+          'allowTemplateCreation',
+          'hasSavedCredentials',
+          'credentialStorageMode',
+          'secretName',
+          'status',
+          'wsgVersion',
+          'lastSyncAt',
+          'nextSyncAt',
+          'lastTestedAt',
+          'lastError',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == configId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.enabled is bool
+        && data.serverUrl is string && data.serverUrl.size() <= 400
+        && data.authMethod in ['basic', 'ims_oauth', 'windows_sso', 'wsg_token']
+        && optStr(data, 'usernameHint', 160)
+        && data.repositoryId is string && data.repositoryId.size() <= 200
+        && optStr(data, 'classDisplayLabel', 160)
+        && optStr(data, 'environmentName', 160)
+        && optStr(data, 'rootFolder', 400)
+        && optStr(data, 'rootFolderGuid', 128)
+        && data.syncFrequency in ['manual', '15m', '30m', 'hourly', 'daily', 'weekly']
+        && data.allowWriteBack is bool
+        && data.allowTemplateCreation is bool
+        && data.hasSavedCredentials is bool
+        && data.credentialStorageMode in ['secret_manager', 'encrypted_vault', 'none']
+        && optStr(data, 'secretName', 240)
+        && data.status in ['configuration_required', 'configured', 'connected', 'error', 'disconnected']
+        && optStr(data, 'wsgVersion', 64)
+        && optStr(data, 'lastSyncAt', 64)
+        && optStr(data, 'nextSyncAt', 64)
+        && optStr(data, 'lastTestedAt', 64)
+        && optStr(data, 'lastError', 1000)
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPwDocument(data, projectId, docGuid) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'documentGuid',
+          'documentName',
+          'fileAvailability',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'documentGuid',
+          'instanceId',
+          'documentNumber',
+          'documentName',
+          'fileName',
+          'description',
+          'revision',
+          'version',
+          'suitabilityStatus',
+          'workflowState',
+          'documentType',
+          'originator',
+          'discipline',
+          'environment',
+          'folderGuid',
+          'folderLocation',
+          'createdBy',
+          'createdDate',
+          'modifiedBy',
+          'modifiedDate',
+          'fileSize',
+          'fileAvailability',
+          'projectWiseLink',
+          'attributes',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.id == docGuid
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.documentGuid is string && data.documentGuid.size() >= 1 && data.documentGuid.size() <= 128
+        && optStr(data, 'instanceId', 160)
+        && optStr(data, 'documentNumber', 160)
+        && data.documentName is string && data.documentName.size() >= 1 && data.documentName.size() <= 260
+        && optStr(data, 'fileName', 260)
+        && optStr(data, 'description', 500)
+        && optStr(data, 'revision', 64)
+        && optStr(data, 'version', 64)
+        && optStr(data, 'suitabilityStatus', 80)
+        && optStr(data, 'workflowState', 80)
+        && optStr(data, 'documentType', 80)
+        && optStr(data, 'originator', 80)
+        && optStr(data, 'discipline', 80)
+        && optStr(data, 'environment', 160)
+        && optStr(data, 'folderGuid', 128)
+        && optStr(data, 'folderLocation', 500)
+        && optStr(data, 'createdBy', 160)
+        && optStr(data, 'createdDate', 64)
+        && optStr(data, 'modifiedBy', 160)
+        && optStr(data, 'modifiedDate', 64)
+        && optNum(data, 'fileSize', 0, 1099511627776)
+        && data.fileAvailability in ['Available', 'Placeholder', 'Missing']
+        && optStr(data, 'projectWiseLink', 2000)
+        && (!('attributes' in data) || (data.attributes is map && data.attributes.size() <= 80))
+        && data.lastSyncedAt is string && data.lastSyncedAt.size() >= 1 && data.lastSyncedAt.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPwFolder(data, projectId, folderGuid) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'folderGuid',
+          'folderName',
+          'fullFolderPath',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'instanceId',
+          'folderGuid',
+          'folderName',
+          'parentGuid',
+          'fullFolderPath',
+          'environment',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.id == folderGuid
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && optStr(data, 'instanceId', 160)
+        && data.folderGuid is string && data.folderGuid.size() >= 1 && data.folderGuid.size() <= 128
+        && data.folderName is string && data.folderName.size() >= 1 && data.folderName.size() <= 260
+        && optStr(data, 'parentGuid', 128)
+        && data.fullFolderPath is string && data.fullFolderPath.size() >= 1 && data.fullFolderPath.size() <= 500
+        && optStr(data, 'environment', 160)
+        && data.lastSyncedAt is string && data.lastSyncedAt.size() >= 1 && data.lastSyncedAt.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPwEnvironment(data, projectId, envId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'environmentName',
+          'wsgClassName',
+          'attributes',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'environmentName',
+          'wsgClassName',
+          'displayLabel',
+          'attributes',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.id == envId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.environmentName is string && data.environmentName.size() >= 1 && data.environmentName.size() <= 160
+        && data.wsgClassName is string && data.wsgClassName.size() >= 1 && data.wsgClassName.size() <= 200
+        && optStr(data, 'displayLabel', 200)
+        && data.attributes is list && data.attributes.size() <= 200
+        && (data.attributes.size() == 0 || data.attributes[0] is map)
+        && data.lastSyncedAt is string && data.lastSyncedAt.size() >= 1 && data.lastSyncedAt.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPwAttributeMapping(data, projectId, mappingId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'pwAttribute',
+          'midpField',
+          'direction',
+          'enabled',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'pwAttribute',
+          'pwDisplayLabel',
+          'midpField',
+          'direction',
+          'enabled',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == mappingId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.pwAttribute is string && data.pwAttribute.size() >= 1 && data.pwAttribute.size() <= 160
+        && optStr(data, 'pwDisplayLabel', 160)
+        && data.midpField is string && data.midpField.size() >= 1 && data.midpField.size() <= 80
+        && data.direction in ['pw_to_midp', 'midp_to_pw', 'bidirectional']
+        && data.enabled is bool
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPwSyncHistory(data, projectId, syncId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'syncScope',
+          'triggerType',
+          'status',
+          'startedAt',
+          'documentsProcessed',
+          'foldersProcessed',
+          'environmentsProcessed',
+          'retryCount',
+          'summary',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'syncScope',
+          'triggerType',
+          'status',
+          'startedAt',
+          'completedAt',
+          'documentsProcessed',
+          'foldersProcessed',
+          'environmentsProcessed',
+          'retryCount',
+          'errorMessage',
+          'summary',
+          'createdAt'
+        ])
+        && data.id == syncId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.syncScope in ['documents', 'environments', 'folders', 'all', 'scheduled']
+        && data.triggerType in ['manual', 'scheduled']
+        && data.status in ['running', 'completed', 'failed', 'configuration_required']
+        && data.startedAt is string && data.startedAt.size() >= 1 && data.startedAt.size() <= 64
+        && optStr(data, 'completedAt', 64)
+        && data.documentsProcessed is number && data.documentsProcessed >= 0 && data.documentsProcessed <= 500000
+        && data.foldersProcessed is number && data.foldersProcessed >= 0 && data.foldersProcessed <= 100000
+        && data.environmentsProcessed is number && data.environmentsProcessed >= 0 && data.environmentsProcessed <= 1000
+        && data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 20
+        && optStr(data, 'errorMessage', 1000)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPwPlaceholderRequest(data, projectId, requestId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'requestType',
+          'documentNumber',
+          'documentName',
+          'destinationFolderGuid',
+          'status',
+          'requestedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'requestType',
+          'deliverableId',
+          'documentNumber',
+          'documentName',
+          'destinationFolderGuid',
+          'destinationFolderPath',
+          'templateFolderGuid',
+          'templateDocumentGuid',
+          'environmentName',
+          'status',
+          'resultingGuid',
+          'resultingUrl',
+          'errorMessage',
+          'requestedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == requestId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.requestType in ['placeholder', 'template_copy']
+        && optStr(data, 'deliverableId', 128)
+        && data.documentNumber is string && data.documentNumber.size() >= 1 && data.documentNumber.size() <= 160
+        && data.documentName is string && data.documentName.size() >= 1 && data.documentName.size() <= 260
+        && data.destinationFolderGuid is string && data.destinationFolderGuid.size() >= 1 && data.destinationFolderGuid.size() <= 128
+        && optStr(data, 'destinationFolderPath', 500)
+        && optStr(data, 'templateFolderGuid', 128)
+        && optStr(data, 'templateDocumentGuid', 128)
+        && optStr(data, 'environmentName', 160)
+        && data.status in ['pending', 'created', 'skipped_duplicate', 'failed']
+        && optStr(data, 'resultingGuid', 128)
+        && optStr(data, 'resultingUrl', 2000)
+        && optStr(data, 'errorMessage', 1000)
+        && data.requestedBy is string && data.requestedBy.size() >= 1 && data.requestedBy.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPwAuditLog(data, projectId, auditId) {
+      return data.keys().hasAll([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'timestamp',
+          'user',
+          'userRole',
+          'eventType',
+          'status',
+          'summary',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'projectId',
+          'ownerUid',
+          'actorUid',
+          'memberEmails',
+          'timestamp',
+          'user',
+          'userRole',
+          'eventType',
+          'target',
+          'status',
+          'errorMessage',
+          'summary',
+          'createdAt'
+        ])
+        && data.id == auditId
+        && isValidId(data.id)
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && data.user is string && data.user.size() >= 1 && data.user.size() <= 254
+        && data.userRole in ['Administrator', 'Project Manager', 'Contributor', 'Viewer']
+        && data.eventType in [
+          'config_updated',
+          'connection_tested',
+          'disconnected',
+          'sync_started',
+          'sync_completed',
+          'sync_failed',
+          'mapping_updated',
+          'placeholder_created',
+          'template_created',
+          'writeback_toggled'
+        ]
+        && optStr(data, 'target', 260)
+        && data.status in ['success', 'failure', 'warning']
+        && optStr(data, 'errorMessage', 1000)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, uid) {
+      return data.keys().hasAll(['uid', 'favoriteProjectIds', 'recentProjectIds', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'activeProjectId',
+          'activeEnvironment',
+          'favoriteProjectIds',
+          'recentProjectIds',
+          'backupSettings',
+          'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && optStr(data, 'activeProjectId', 128)
+        && (!('activeEnvironment' in data) || data.activeEnvironment in ['production', 'testing'])
+        && isBoundedStringList(data.favoriteProjectIds, 100)
+        && isBoundedStringList(data.recentProjectIds, 20)
+        && (!('backupSettings' in data) || isValidBackupSettings(data.backupSettings))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBackupSnapshot(data, uid, snapshotId) {
+      return data.keys().hasAll([
+          'id',
+          'uid',
+          'createdAtIso',
+          'label',
+          'projectCount',
+          'deliverableCount',
+          'sizeBytes',
+          'dataJson',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'uid',
+          'createdAtIso',
+          'label',
+          'projectCount',
+          'deliverableCount',
+          'sizeBytes',
+          'dataJson',
+          'createdAt'
+        ])
+        && data.id == snapshotId
+        && isValidId(data.id)
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.projectCount is number && data.projectCount >= 0 && data.projectCount <= 1000
+        && data.deliverableCount is number && data.deliverableCount >= 0 && data.deliverableCount <= 100000
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 750000
+        && data.dataJson is string && data.dataJson.size() >= 2 && data.dataJson.size() <= 750000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPresence(data, projectId, uid) {
+      return data.keys().hasAll([
+          'uid',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'displayName',
+          'role',
+          'activeTab',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'projectId',
+          'ownerUid',
+          'memberEmails',
+          'displayName',
+          'role',
+          'activeTab',
+          'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isBoundedStringList(data.memberEmails, 100)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['Administrator', 'Project Manager', 'Contributor', 'Viewer']
+        && data.activeTab in [
+          'home',
+          'midp',
+          'tidp',
+          'dashboard',
+          'projectwise',
+          'cde_register',
+          'cde_folders',
+          'cde_compliance',
+          'cde_placeholders',
+          'cde_history',
+          'cde_settings',
+          'settings'
+        ]
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSettings(data, settingId) {
+      return data.keys().hasAll([
+          'id',
+          'serverLabel',
+          'environment',
+          'realtimeSyncEnabled',
+          'presenceHeartbeatSeconds',
+          'enforceUniqueDocNumbers',
+          'auditTrailEnabled',
+          'autoBackupPolicyEnabled',
+          'defaultBackupFormat',
+          'requireRevisionOnShared',
+          'webhookUrl',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'serverLabel',
+          'environment',
+          'realtimeSyncEnabled',
+          'presenceHeartbeatSeconds',
+          'enforceUniqueDocNumbers',
+          'auditTrailEnabled',
+          'autoBackupPolicyEnabled',
+          'defaultBackupFormat',
+          'requireRevisionOnShared',
+          'webhookUrl',
+          'activeCloudServerId',
+          'customCloudServers',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.id == settingId
+        && isValidId(data.id)
+        && data.serverLabel is string && data.serverLabel.size() >= 1 && data.serverLabel.size() <= 120
+        && data.environment in ['production', 'staging', 'sandbox', 'testing']
+        && data.realtimeSyncEnabled is bool
+        && data.presenceHeartbeatSeconds is number && data.presenceHeartbeatSeconds >= 10 && data.presenceHeartbeatSeconds <= 300
+        && data.enforceUniqueDocNumbers is bool
+        && data.auditTrailEnabled is bool
+        && data.autoBackupPolicyEnabled is bool
+        && data.defaultBackupFormat in ['json', 'csv', 'xls']
+        && data.requireRevisionOnShared is bool
+        && data.webhookUrl is string && data.webhookUrl.size() <= 300
+        && optStr(data, 'activeCloudServerId', 128)
+        && (!('customCloudServers' in data) || (data.customCloudServers is list && data.customCloudServers.size() <= 20))
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+
+    // /admins/{uid}
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidAdminRecord(incoming(), uid)
+        && incoming().email == userEmail()
+        && incoming().createdAt == request.time
+        && (
+          isBootstrapAdmin()
+          || (
+            hasMemberRecord()
+            && 'role' in memberRecordData()
+            && memberRecordData().role == 'Administrator'
+          )
+        );
+      allow update: if false;
+      allow delete: if isValidId(uid) && isAdmin() && request.auth.uid != uid;
+    }
+
+    // /workspaceMembers/{memberKey}
+    match /workspaceMembers/{memberKey} {
+      allow get: if isValidId(memberKey) && isVerifiedUser() && (
+        memberKey == emailToKey(userEmail()) || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().email == userEmail() || userEmail() in existing().adminEmails
+      );
+      allow create: if isValidId(memberKey)
+        && isVerifiedUser()
+        && isValidWorkspaceMember(incoming(), memberKey)
+        && incoming().addedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isBootstrapAdmin()
+            && memberKey == emailToKey(userEmail())
+            && incoming().email == userEmail()
+          )
+        );
+      allow update: if isValidId(memberKey)
+        && isVerifiedUser()
+        && isValidWorkspaceMember(incoming(), memberKey)
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().addedAt == existing().addedAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'role',
+              'team',
+              'permissions',
+              'adminEmails',
+              'uid',
+              'updatedAt'
+            ])
+          )
+          || (
+            memberKey == emailToKey(userEmail())
+            && (!('uid' in existing()) || existing().uid == '')
+            && incoming().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(memberKey)
+        && isAdmin()
+        && memberKey != emailToKey(userEmail());
+    }
+
+    // /userPreferences/{uid}
+    match /userPreferences/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidUserPreferences(incoming(), uid)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidUserPreferences(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeProjectId',
+          'activeEnvironment',
+          'favoriteProjectIds',
+          'recentProjectIds',
+          'backupSettings',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isVerifiedUser() && request.auth.uid == uid;
+
+      // /userPreferences/{uid}/backupSnapshots/{snapshotId}
+      match /backupSnapshots/{snapshotId} {
+        allow get: if isValidId(uid)
+          && isValidId(snapshotId)
+          && isVerifiedUser()
+          && request.auth.uid == uid;
+        allow list: if isVerifiedUser() && request.auth.uid == uid;
+        allow create: if isValidId(uid)
+          && isValidId(snapshotId)
+          && isVerifiedUser()
+          && request.auth.uid == uid
+          && isValidBackupSnapshot(incoming(), uid, snapshotId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(uid)
+          && isValidId(snapshotId)
+          && isVerifiedUser()
+          && request.auth.uid == uid;
+      }
+    }
+
+    // /projects/{projectId}
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isVerifiedUser() && (
+        isProjectMemberDoc(existing())
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin()
+        || isProjectMemberDoc(existing())
+      );
+      allow create: if isValidId(projectId)
+        && isVerifiedUser()
+        && isAdmin()
+        && isValidProject(incoming(), projectId)
+        && incoming().ownerUid == request.auth.uid
+        && (isAdmin() || userEmail() in incoming().memberEmails)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isVerifiedUser()
+        && isValidProjectUpdate(incoming(), existing(), projectId)
+        && (
+          // Action: Administrator full project management
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'code',
+              'environment',
+              'clientName',
+              'informationManager',
+              'standard',
+              'codeLists',
+              'memberEmails',
+              'projectManagerEmails',
+              'memberPermissions',
+              'projectWise',
+              'deliverableCount',
+              'issuedCount',
+              'updatedAt'
+            ])
+          )
+          // Action: Project Owner or Project Manager metadata, codes & ProjectWise management
+          || (
+            (isProjectOwnerDoc(existing()) || isProjectManagerDoc(existing()))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'code',
+              'clientName',
+              'informationManager',
+              'standard',
+              'codeLists',
+              'projectWise',
+              'updatedAt'
+            ])
+          )
+          // Action: Project Owner or Project Manager per-project member access control
+          || (
+            (isProjectOwnerDoc(existing()) || isProjectManagerDoc(existing()))
+            && (!('kaveerlorick11@gmail.com' in existing().memberEmails) || 'kaveerlorick11@gmail.com' in incoming().memberEmails)
+            && (isAdmin() || userEmail() in incoming().memberEmails)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberEmails',
+              'projectManagerEmails',
+              'memberPermissions',
+              'updatedAt'
+            ])
+          )
+          // Action: Deliverable summary counter sync on authorized deliverable mutations
+          || (
+            (isAdmin() || canMutateAnyDeliverableWithProject(existing()))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'deliverableCount',
+              'issuedCount',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(projectId) && isAdmin();
+
+      // /projects/{projectId}/deliverables/{deliverableId}
+      match /deliverables/{deliverableId} {
+        allow get: if isValidId(projectId)
+          && isValidId(deliverableId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(deliverableId)
+          && isVerifiedUser()
+          && isValidDeliverable(incoming(), projectId, deliverableId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || userEmail() in incoming().memberEmails)
+          && (
+            (
+              hasProject(projectId)
+              && (
+                isAdmin()
+                || canCreateDeliverableWithProject(projectData(projectId), incoming())
+              )
+            )
+            || (
+              existsAfter(/databases/$(database)/documents/projects/$(projectId))
+              && isAdmin()
+            )
+          );
+        allow update: if isValidId(projectId)
+          && isValidId(deliverableId)
+          && isVerifiedUser()
+          && isValidDeliverableUpdate(incoming(), existing(), projectId, deliverableId)
+          && incoming().updatedAt == request.time
+          && hasProject(projectId)
+          && (
+            // Action: Edit deliverable fields, attachment metadata, and ProjectWise verification link
+            (
+              (
+                isAdmin()
+                || canManageDeliverableWithProject(projectData(projectId), 'canEditDeliverables')
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'packageItemNo',
+                'type',
+                'documentNumber',
+                'description',
+                'status',
+                'workstage',
+                'package',
+                'packageSequence',
+                'programmeReference',
+                'dateIssued',
+                'revisionIssued',
+                'cdeDocumentRevision',
+                'cdeDocumentUrl',
+                'exchangeFormats',
+                'project',
+                'phase',
+                'element',
+                'spatial',
+                'level',
+                'informationType',
+                'originator',
+                'projectRole',
+                'number',
+                'purposeCode',
+                'acceptanceCode',
+                'revision',
+                'referenceModel',
+                'taskTeam',
+                'plannedIssue',
+                'sequence',
+                'taskSequence',
+                'projectWiseId',
+                'cdeVerificationStatus',
+                'cdeLastSyncedAt',
+                'attachmentUrl',
+                'attachmentPath',
+                'attachmentName',
+                'attachmentType',
+                'attachmentSize',
+                'attachmentUploadedAt',
+                'updatedByUid',
+                'updatedAt'
+              ])
+            )
+            // Action: Synchronize project memberEmails across deliverables
+            || (
+              (
+                isAdmin()
+                || isProjectOwner(projectId)
+                || isProjectManager(projectId)
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(projectId)
+          && isValidId(deliverableId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (
+            isAdmin()
+            || canManageDeliverableWithProject(projectData(projectId), 'canDeleteDeliverables')
+          );
+      }
+
+      // /projects/{projectId}/auditLogs/{auditId}
+      match /auditLogs/{auditId} {
+        allow get: if isValidId(projectId)
+          && isValidId(auditId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(auditId)
+          && isVerifiedUser()
+          && isValidAuditLog(incoming(), projectId, auditId)
+          && incoming().actorUid == request.auth.uid
+          && (isAdmin() || userEmail() in incoming().memberEmails)
+          && incoming().createdAt == request.time
+          && (
+            (
+              hasProject(projectId)
+              && (
+                isAdmin()
+                || canMutateAnyDeliverableWithProject(projectData(projectId))
+              )
+            )
+            || (
+              existsAfter(/databases/$(database)/documents/projects/$(projectId))
+              && isAdmin()
+            )
+          );
+        allow update: if isValidId(projectId)
+          && isValidId(auditId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidAuditLog(incoming(), projectId, auditId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails']);
+        allow delete: if isValidId(projectId)
+          && isValidId(auditId)
+          && isAdmin();
+      }
+
+      // /projects/{projectId}/presence/{uid}
+      match /presence/{uid} {
+        allow get: if isValidId(projectId)
+          && isValidId(uid)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(uid)
+          && isVerifiedUser()
+          && request.auth.uid == uid
+          && isValidPresence(incoming(), projectId, uid)
+          && (isAdmin() || userEmail() in incoming().memberEmails)
+          && incoming().updatedAt == request.time
+          && hasProject(projectId)
+          && (isAdmin() || isProjectMember(projectId));
+        allow update: if isValidId(projectId)
+          && isValidId(uid)
+          && isVerifiedUser()
+          && request.auth.uid == uid
+          && isValidPresence(incoming(), projectId, uid)
+          && incoming().uid == existing().uid
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'role',
+            'activeTab',
+            'memberEmails',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(uid)
+          && isVerifiedUser()
+          && (request.auth.uid == uid || isAdmin());
+      }
+
+      // /projects/{projectId}/cdeConfig/{configId}
+      match /cdeConfig/{configId} {
+        allow get: if isValidId(projectId)
+          && isValidId(configId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && configId == 'projectwise'
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidCdeConfig(incoming(), projectId, configId)
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId)
+          && configId == 'projectwise'
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidCdeConfig(incoming(), projectId, configId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberEmails',
+            'enabled',
+            'serverUrl',
+            'authMethod',
+            'usernameHint',
+            'repositoryId',
+            'classDisplayLabel',
+            'environmentName',
+            'rootFolder',
+            'rootFolderGuid',
+            'syncFrequency',
+            'allowWriteBack',
+            'allowTemplateCreation',
+            'hasSavedCredentials',
+            'credentialStorageMode',
+            'secretName',
+            'status',
+            'wsgVersion',
+            'lastSyncAt',
+            'nextSyncAt',
+            'lastTestedAt',
+            'lastError',
+            'updatedByUid',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && configId == 'projectwise'
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId));
+      }
+
+      // /projects/{projectId}/pwDocuments/{docGuid}
+      match /pwDocuments/{docGuid} {
+        allow get: if isValidId(projectId)
+          && isValidId(docGuid)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(docGuid)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwDocument(incoming(), projectId, docGuid)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId)
+          && isValidId(docGuid)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwDocument(incoming(), projectId, docGuid)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().documentGuid == existing().documentGuid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberEmails',
+            'instanceId',
+            'documentNumber',
+            'documentName',
+            'fileName',
+            'description',
+            'revision',
+            'version',
+            'suitabilityStatus',
+            'workflowState',
+            'documentType',
+            'originator',
+            'discipline',
+            'environment',
+            'folderGuid',
+            'folderLocation',
+            'createdBy',
+            'createdDate',
+            'modifiedBy',
+            'modifiedDate',
+            'fileSize',
+            'fileAvailability',
+            'projectWiseLink',
+            'attributes',
+            'lastSyncedAt',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(docGuid)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId));
+      }
+
+      // /projects/{projectId}/pwFolders/{folderGuid}
+      match /pwFolders/{folderGuid} {
+        allow get: if isValidId(projectId)
+          && isValidId(folderGuid)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(folderGuid)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwFolder(incoming(), projectId, folderGuid)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId)
+          && isValidId(folderGuid)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwFolder(incoming(), projectId, folderGuid)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().folderGuid == existing().folderGuid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberEmails',
+            'instanceId',
+            'folderName',
+            'parentGuid',
+            'fullFolderPath',
+            'environment',
+            'lastSyncedAt',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(folderGuid)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId));
+      }
+
+      // /projects/{projectId}/pwEnvironments/{envId}
+      match /pwEnvironments/{envId} {
+        allow get: if isValidId(projectId)
+          && isValidId(envId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(envId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwEnvironment(incoming(), projectId, envId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId)
+          && isValidId(envId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwEnvironment(incoming(), projectId, envId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberEmails',
+            'environmentName',
+            'wsgClassName',
+            'displayLabel',
+            'attributes',
+            'lastSyncedAt',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(envId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId));
+      }
+
+      // /projects/{projectId}/pwAttributeMappings/{mappingId}
+      match /pwAttributeMappings/{mappingId} {
+        allow get: if isValidId(projectId)
+          && isValidId(mappingId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(mappingId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwAttributeMapping(incoming(), projectId, mappingId)
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId)
+          && isValidId(mappingId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwAttributeMapping(incoming(), projectId, mappingId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberEmails',
+            'pwAttribute',
+            'pwDisplayLabel',
+            'midpField',
+            'direction',
+            'enabled',
+            'updatedByUid',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(mappingId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId));
+      }
+
+      // /projects/{projectId}/pwSyncHistory/{syncId}
+      match /pwSyncHistory/{syncId} {
+        allow get: if isValidId(projectId)
+          && isValidId(syncId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(syncId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwSyncHistory(incoming(), projectId, syncId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(projectId)
+          && isValidId(syncId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwSyncHistory(incoming(), projectId, syncId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'completedAt',
+            'documentsProcessed',
+            'foldersProcessed',
+            'environmentsProcessed',
+            'retryCount',
+            'errorMessage',
+            'summary',
+            'memberEmails'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(syncId)
+          && isAdmin();
+      }
+
+      // /projects/{projectId}/pwPlaceholderRequests/{requestId}
+      match /pwPlaceholderRequests/{requestId} {
+        allow get: if isValidId(projectId)
+          && isValidId(requestId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(requestId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && hasCdeConfig(projectId)
+          && isValidPwPlaceholderRequest(incoming(), projectId, requestId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || isProjectOwner(projectId)
+            || isProjectManager(projectId)
+            || canManageDeliverableWithProject(projectData(projectId), 'canAddDeliverables')
+          )
+          && (
+            (incoming().requestType == 'placeholder' && cdeConfigData(projectId).allowWriteBack == true)
+            || (incoming().requestType == 'template_copy' && cdeConfigData(projectId).allowTemplateCreation == true)
+          );
+        allow update: if isValidId(projectId)
+          && isValidId(requestId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (
+            isAdmin()
+            || isProjectOwner(projectId)
+            || isProjectManager(projectId)
+            || existing().actorUid == request.auth.uid
+          )
+          && isValidPwPlaceholderRequest(incoming(), projectId, requestId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'resultingGuid',
+            'resultingUrl',
+            'errorMessage',
+            'memberEmails',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(projectId)
+          && isValidId(requestId)
+          && isAdmin();
+      }
+
+      // /projects/{projectId}/pwAuditLogs/{auditId}
+      match /pwAuditLogs/{auditId} {
+        allow get: if isValidId(projectId)
+          && isValidId(auditId)
+          && isVerifiedUser()
+          && (isAdmin() || isProjectMember(projectId));
+        allow list: if isVerifiedUser() && (
+          isAdmin()
+          || (
+            isProjectMember(projectId)
+            && (
+              isProjectOwner(projectId)
+              || existing().ownerUid == request.auth.uid
+              || userEmail() in existing().memberEmails
+            )
+          )
+        );
+        allow create: if isValidId(projectId)
+          && isValidId(auditId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && isValidPwAuditLog(incoming(), projectId, auditId)
+          && incoming().actorUid == request.auth.uid
+          && (isAdmin() || userEmail() in incoming().memberEmails)
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || isProjectOwner(projectId)
+            || isProjectManager(projectId)
+            || canMutateAnyDeliverableWithProject(projectData(projectId))
+          );
+        allow update: if isValidId(projectId)
+          && isValidId(auditId)
+          && isVerifiedUser()
+          && hasProject(projectId)
+          && (isAdmin() || isProjectOwner(projectId) || isProjectManager(projectId))
+          && isValidPwAuditLog(incoming(), projectId, auditId)
+          && incoming().id == existing().id
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails']);
+        allow delete: if isValidId(projectId)
+          && isValidId(auditId)
+          && isAdmin();
+      }
+    }
+
+    // /workspaceSettings/{settingId}
+    match /workspaceSettings/{settingId} {
+      allow get: if isValidId(settingId)
+        && isVerifiedUser()
+        && (
+          isAdmin()
+          || hasMemberRecord()
+        );
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && isVerifiedUser()
+        && isAdmin()
+        && isValidWorkspaceSettings(incoming(), settingId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isVerifiedUser()
+        && isAdmin()
+        && isValidWorkspaceSettings(incoming(), settingId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'serverLabel',
+          'environment',
+          'realtimeSyncEnabled',
+          'presenceHeartbeatSeconds',
+          'enforceUniqueDocNumbers',
+          'auditTrailEnabled',
+          'autoBackupPolicyEnabled',
+          'defaultBackupFormat',
+          'requireRevisionOnShared',
+          'webhookUrl',
+          'activeCloudServerId',
+          'customCloudServers',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

@@ -6,7 +6,7 @@ import {
   Search,
   Star,
 } from 'lucide-react';
-import { Deliverable, Project, WorkspaceUser } from '../types';
+import { Deliverable, Project, WorkspaceEnvironment, WorkspaceUser } from '../types';
 import { isIssued } from './StatsBar';
 
 interface HomeViewProps {
@@ -17,6 +17,8 @@ interface HomeViewProps {
   activeUser: WorkspaceUser;
   isAdmin?: boolean;
   canCreateProject?: boolean;
+  activeEnvironment?: WorkspaceEnvironment;
+  onSwitchEnvironment?: (env: WorkspaceEnvironment) => void;
   onToggleFavorite: (projectId: string) => void;
   onOpenProject: (
     projectId: string,
@@ -25,6 +27,15 @@ interface HomeViewProps {
   ) => void;
   onOpenNewProject?: () => void;
 }
+
+const getProjStats = (proj: Project) => {
+  const hasLoadedRows = proj.rows.length > 0;
+  const total = hasLoadedRows ? proj.rows.length : (proj.deliverableCount ?? 0);
+  const issued = hasLoadedRows ? proj.rows.filter(isIssued).length : (proj.issuedCount ?? 0);
+  const outstanding = Math.max(0, total - issued);
+  const pct = total > 0 ? Math.round((issued / total) * 100) : 0;
+  return { total, issued, outstanding, pct };
+};
 
 interface OutstandingItem {
   projectId: string;
@@ -60,6 +71,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   favoriteProjectIds,
   recentProjectIds,
   activeUser,
+  activeEnvironment = 'production',
+  onSwitchEnvironment,
   onToggleFavorite,
   onOpenProject,
 }) => {
@@ -165,7 +178,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [projects, projectSearch, projectScopeFilter, favoriteSet]);
 
   const totalWorkspaceDeliverables = useMemo(
-    () => projects.reduce((sum, p) => sum + p.rows.length, 0),
+    () => projects.reduce((sum, p) => sum + getProjStats(p).total, 0),
     [projects]
   );
 
@@ -187,6 +200,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <span className="tabular-nums">{totalWorkspaceDeliverables} deliverables</span>
           </div>
         </div>
+
+        {onSwitchEnvironment && (
+          <div className="flex items-center gap-1 p-1 bg-[#f1f5fa] rounded-[7px] border border-[#dce6f2]">
+            <button
+              type="button"
+              onClick={() => onSwitchEnvironment('production')}
+              className={`px-3 py-1 text-[11px] font-bold rounded-[5px] border-0 cursor-pointer transition-colors whitespace-nowrap ${
+                activeEnvironment === 'production'
+                  ? 'bg-white text-[#14253d] shadow-xs'
+                  : 'bg-transparent text-[#6c7e90] hover:text-[#14253d]'
+              }`}
+            >
+              Production
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchEnvironment('testing')}
+              className={`px-3 py-1 text-[11px] font-bold rounded-[5px] border-0 cursor-pointer transition-colors whitespace-nowrap ${
+                activeEnvironment === 'testing'
+                  ? 'bg-[#fff8e7] text-[#855400] shadow-xs'
+                  : 'bg-transparent text-[#6c7e90] hover:text-[#14253d]'
+              }`}
+            >
+              Testing (Demo Data)
+            </button>
+          </div>
+        )}
       </section>
 
       {/* 1. Favourite Projects */}
@@ -221,10 +261,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {favoriteProjects.map((proj) => {
-              const total = proj.rows.length;
-              const issued = proj.rows.filter(isIssued).length;
-              const outstanding = total - issued;
-              const pct = total > 0 ? Math.round((issued / total) * 100) : 0;
+              const { total, issued, outstanding, pct } = getProjStats(proj);
               const isActive = proj.id === activeProjectId;
 
               return (
@@ -463,9 +500,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </h3>
               <div className="space-y-2.5">
                 {favoriteProjects.map((proj) => {
-                  const total = proj.rows.length;
-                  const issued = proj.rows.filter(isIssued).length;
-                  const pct = total > 0 ? Math.round((issued / total) * 100) : 0;
+                  const { total, issued, pct } = getProjStats(proj);
                   return (
                     <button
                       key={proj.id}
@@ -519,9 +554,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="divide-y divide-[#edf2f7]">
             {recentProjects.map((proj, index) => {
-              const total = proj.rows.length;
-              const issued = proj.rows.filter(isIssued).length;
-              const outstanding = total - issued;
+              const { total, outstanding } = getProjStats(proj);
               const isFav = favoriteSet.has(proj.id);
 
               return (
@@ -797,10 +830,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ) : (
                 filteredProjects.map((proj) => {
                   const isFav = favoriteSet.has(proj.id);
-                  const total = proj.rows.length;
-                  const issued = proj.rows.filter(isIssued).length;
-                  const outstanding = total - issued;
-                  const pct = total > 0 ? Math.round((issued / total) * 100) : 0;
+                  const { total, outstanding, pct } = getProjStats(proj);
 
                   return (
                     <tr key={proj.id} className="hover:bg-[#f8fbff] transition-colors">

@@ -1,0 +1,994 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted registry document identifying a verified workspace Administrator by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified lowercase email address of the administrator.",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the administrator.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Workspace user account provisioned for real-time MIDP worksharing with role and granular permission flags.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic email-derived document key.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Linked Firebase Auth UID once the user signs in with Google.",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Full display name of the team member.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercase Google email address of the team member.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Administrator", "Project Manager", "Contributor", "Viewer"],
+          "description": "Assigned workspace role preset."
+        },
+        "team": {
+          "type": "string",
+          "description": "Task team or discipline name.",
+          "maxLength": 80
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular permission booleans for project and deliverable operations."
+        },
+        "adminEmails": {
+          "type": "array",
+          "description": "Bounded list of verified administrator emails authorized to manage workspace members."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the member was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last permission or profile update."
+        }
+      },
+      "required": ["id", "name", "email", "role", "permissions", "adminEmails", "addedAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Shared MIDP project container including metadata, environment isolation, ISO 19650 naming code lists, and project-level permissions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "environment": {
+          "type": "string",
+          "enum": ["production", "testing"],
+          "description": "Separates live production projects from testing sandbox demonstration data."
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "informationManager": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "standard": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "codeLists": {
+          "type": "object",
+          "description": "ISO 19650 naming container dropdown code lists."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "memberEmails": {
+          "type": "array",
+          "description": "Bounded list of lowercase verified emails granted project access."
+        },
+        "projectManagerEmails": {
+          "type": "array",
+          "description": "Bounded list of lowercase verified emails granted Project Manager control on this project."
+        },
+        "memberPermissions": {
+          "type": "object",
+          "description": "Per-project role and granular permission overrides keyed by normalized member ID."
+        },
+        "projectWise": {
+          "type": "object",
+          "description": "Per-project Bentley ProjectWise connection settings and sync configuration."
+        },
+        "deliverableCount": {
+          "type": "number",
+          "description": "Cached total deliverable count for low-cost HomeView summaries."
+        },
+        "issuedCount": {
+          "type": "number",
+          "description": "Cached issued/shared/published deliverable count for low-cost HomeView summaries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "code", "environment", "ownerUid", "memberEmails", "createdAt", "updatedAt"]
+    },
+    "Deliverable": {
+      "title": "Deliverable",
+      "description": "Individual MIDP/TIDP deliverable row inside a shared project, including Cloud Storage document attachment metadata.",
+      "type": "object",
+      "properties": {
+        "_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "memberEmails": {
+          "type": "array",
+          "description": "Bounded list of verified collaborator emails matching the parent project."
+        },
+        "packageItemNo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "documentNumber": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "workstage": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "package": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "packageSequence": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "programmeReference": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "dateIssued": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "revisionIssued": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "cdeDocumentRevision": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cdeDocumentUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "exchangeFormats": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "project": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "phase": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "element": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "spatial": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "level": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "informationType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "originator": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "projectRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "number": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "purposeCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "acceptanceCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "referenceModel": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "taskTeam": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "plannedIssue": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sequence": {
+          "type": "number"
+        },
+        "taskSequence": {
+          "type": "number"
+        },
+        "projectWiseId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cdeVerificationStatus": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "cdeLastSyncedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "attachmentPath": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "attachmentType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "attachmentSize": {
+          "type": "number"
+        },
+        "attachmentUploadedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["_id", "projectId", "ownerUid", "memberEmails", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable deliverable change audit log entry inside a shared project.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "memberEmails": {
+          "type": "array",
+          "description": "Bounded list of verified collaborator emails matching the parent project."
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "user": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 254
+        },
+        "userRole": {
+          "type": "string",
+          "enum": ["Administrator", "Project Manager", "Contributor", "Viewer"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["added", "edited", "deleted"]
+        },
+        "deliverableId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "documentNumber": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "field": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "oldValue": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "newValue": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "projectId", "ownerUid", "actorUid", "memberEmails", "timestamp", "user", "userRole", "action", "documentNumber", "summary", "createdAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user homepage preferences, environment selection, and cloud backup settings stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeProjectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activeEnvironment": {
+          "type": "string",
+          "enum": ["production", "testing"]
+        },
+        "favoriteProjectIds": {
+          "type": "array",
+          "description": "Bounded list of starred project IDs."
+        },
+        "recentProjectIds": {
+          "type": "array",
+          "description": "Bounded list of recently opened project IDs."
+        },
+        "backupSettings": {
+          "type": "object",
+          "description": "Per-user snapshot interval, retention limit, and export format preferences."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "favoriteProjectIds", "recentProjectIds", "updatedAt"]
+    },
+    "BackupSnapshot": {
+      "title": "BackupSnapshot",
+      "description": "Point-in-time workspace JSON recovery snapshot persisted in Firestore under user preferences.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "projectCount": {
+          "type": "number"
+        },
+        "deliverableCount": {
+          "type": "number"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "dataJson": {
+          "type": "string",
+          "maxLength": 750000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "createdAtIso", "label", "projectCount", "deliverableCount", "sizeBytes", "dataJson", "createdAt"]
+    },
+    "ProjectPresence": {
+      "title": "ProjectPresence",
+      "description": "Live collaborator presence indicator without PII inside a shared project.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "memberEmails": {
+          "type": "array",
+          "description": "Bounded list of verified collaborator emails matching the parent project."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Administrator", "Project Manager", "Contributor", "Viewer"]
+        },
+        "activeTab": {
+          "type": "string",
+          "enum": [
+            "home",
+            "midp",
+            "tidp",
+            "dashboard",
+            "projectwise",
+            "cde_register",
+            "cde_folders",
+            "cde_compliance",
+            "cde_placeholders",
+            "cde_history",
+            "cde_settings",
+            "settings"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "projectId", "ownerUid", "memberEmails", "displayName", "role", "activeTab", "updatedAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Shared cloud server, synchronization, and ISO 19650 governance configuration for the workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serverLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "environment": {
+          "type": "string",
+          "enum": ["production", "staging", "sandbox", "testing"]
+        },
+        "realtimeSyncEnabled": {
+          "type": "boolean"
+        },
+        "presenceHeartbeatSeconds": {
+          "type": "number"
+        },
+        "enforceUniqueDocNumbers": {
+          "type": "boolean"
+        },
+        "auditTrailEnabled": {
+          "type": "boolean"
+        },
+        "autoBackupPolicyEnabled": {
+          "type": "boolean"
+        },
+        "defaultBackupFormat": {
+          "type": "string",
+          "enum": ["json", "csv", "xls"]
+        },
+        "requireRevisionOnShared": {
+          "type": "boolean"
+        },
+        "webhookUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "activeCloudServerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customCloudServers": {
+          "type": "array",
+          "description": "Bounded list of custom external cloud server endpoints."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "serverLabel",
+        "environment",
+        "realtimeSyncEnabled",
+        "presenceHeartbeatSeconds",
+        "enforceUniqueDocNumbers",
+        "auditTrailEnabled",
+        "autoBackupPolicyEnabled",
+        "defaultBackupFormat",
+        "requireRevisionOnShared",
+        "webhookUrl",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "CdeIntegrationConfig": {
+      "title": "CdeIntegrationConfig",
+      "description": "Project-specific ProjectWise WSG CDE integration configuration without plaintext secrets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "enabled": { "type": "boolean" },
+        "serverUrl": { "type": "string", "maxLength": 400 },
+        "authMethod": { "type": "string", "enum": ["basic", "ims_oauth", "windows_sso", "wsg_token"] },
+        "usernameHint": { "type": "string", "maxLength": 160 },
+        "repositoryId": { "type": "string", "maxLength": 200 },
+        "classDisplayLabel": { "type": "string", "maxLength": 160 },
+        "environmentName": { "type": "string", "maxLength": 160 },
+        "rootFolder": { "type": "string", "maxLength": 400 },
+        "rootFolderGuid": { "type": "string", "maxLength": 128 },
+        "syncFrequency": { "type": "string", "enum": ["manual", "15m", "30m", "hourly", "daily", "weekly"] },
+        "allowWriteBack": { "type": "boolean" },
+        "allowTemplateCreation": { "type": "boolean" },
+        "hasSavedCredentials": { "type": "boolean" },
+        "credentialStorageMode": { "type": "string", "enum": ["secret_manager", "encrypted_vault", "none"] },
+        "secretName": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["configuration_required", "configured", "connected", "error", "disconnected"] },
+        "wsgVersion": { "type": "string", "maxLength": 64 },
+        "lastSyncAt": { "type": "string", "maxLength": 64 },
+        "nextSyncAt": { "type": "string", "maxLength": 64 },
+        "lastTestedAt": { "type": "string", "maxLength": 64 },
+        "lastError": { "type": "string", "maxLength": 1000 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "ownerUid",
+        "memberEmails",
+        "enabled",
+        "serverUrl",
+        "authMethod",
+        "repositoryId",
+        "syncFrequency",
+        "allowWriteBack",
+        "allowTemplateCreation",
+        "hasSavedCredentials",
+        "credentialStorageMode",
+        "status",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PwDocument": {
+      "title": "PwDocument",
+      "description": "ProjectWise CDE document record synchronised directly from WSG API, keyed by Document GUID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "documentGuid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "instanceId": { "type": "string", "maxLength": 160 },
+        "documentNumber": { "type": "string", "maxLength": 160 },
+        "documentName": { "type": "string", "maxLength": 260 },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "description": { "type": "string", "maxLength": 500 },
+        "revision": { "type": "string", "maxLength": 64 },
+        "version": { "type": "string", "maxLength": 64 },
+        "suitabilityStatus": { "type": "string", "maxLength": 80 },
+        "workflowState": { "type": "string", "maxLength": 80 },
+        "documentType": { "type": "string", "maxLength": 80 },
+        "originator": { "type": "string", "maxLength": 80 },
+        "discipline": { "type": "string", "maxLength": 80 },
+        "environment": { "type": "string", "maxLength": 160 },
+        "folderGuid": { "type": "string", "maxLength": 128 },
+        "folderLocation": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdDate": { "type": "string", "maxLength": 64 },
+        "modifiedBy": { "type": "string", "maxLength": 160 },
+        "modifiedDate": { "type": "string", "maxLength": 64 },
+        "fileSize": { "type": "number" },
+        "fileAvailability": { "type": "string", "enum": ["Available", "Placeholder", "Missing"] },
+        "projectWiseLink": { "type": "string", "maxLength": 2000 },
+        "attributes": { "type": "object" },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "memberEmails", "documentGuid", "documentName", "fileAvailability", "lastSyncedAt", "updatedAt"]
+    },
+    "PwFolder": {
+      "title": "PwFolder",
+      "description": "ProjectWise folder hierarchy node retrieved via WSG API.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "instanceId": { "type": "string", "maxLength": 160 },
+        "folderGuid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "folderName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "parentGuid": { "type": "string", "maxLength": 128 },
+        "fullFolderPath": { "type": "string", "maxLength": 500 },
+        "environment": { "type": "string", "maxLength": 160 },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "memberEmails", "folderGuid", "folderName", "fullFolderPath", "lastSyncedAt", "updatedAt"]
+    },
+    "PwEnvironment": {
+      "title": "PwEnvironment",
+      "description": "ProjectWise environment and dynamically discovered WSG attribute schema.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "environmentName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "wsgClassName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "displayLabel": { "type": "string", "maxLength": 200 },
+        "attributes": { "type": "array" },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "memberEmails", "environmentName", "wsgClassName", "attributes", "lastSyncedAt", "updatedAt"]
+    },
+    "PwAttributeMapping": {
+      "title": "PwAttributeMapping",
+      "description": "Configurable mapping between a ProjectWise WSG attribute and an MIDP/TIDP deliverable field.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "pwAttribute": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "pwDisplayLabel": { "type": "string", "maxLength": 160 },
+        "midpField": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "direction": { "type": "string", "enum": ["pw_to_midp", "midp_to_pw", "bidirectional"] },
+        "enabled": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "memberEmails", "pwAttribute", "midpField", "direction", "enabled", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "PwSyncHistory": {
+      "title": "PwSyncHistory",
+      "description": "Execution record for manual and scheduled ProjectWise CDE synchronisations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "syncScope": { "type": "string", "enum": ["documents", "environments", "folders", "all", "scheduled"] },
+        "triggerType": { "type": "string", "enum": ["manual", "scheduled"] },
+        "status": { "type": "string", "enum": ["running", "completed", "failed", "configuration_required"] },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "documentsProcessed": { "type": "number" },
+        "foldersProcessed": { "type": "number" },
+        "environmentsProcessed": { "type": "number" },
+        "retryCount": { "type": "number" },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "actorUid", "memberEmails", "syncScope", "triggerType", "status", "startedAt", "documentsProcessed", "foldersProcessed", "environmentsProcessed", "retryCount", "summary", "createdAt"]
+    },
+    "PwPlaceholderRequest": {
+      "title": "PwPlaceholderRequest",
+      "description": "Tracked ProjectWise placeholder or template copy creation request initiated after admin write-back opt-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "requestType": { "type": "string", "enum": ["placeholder", "template_copy"] },
+        "deliverableId": { "type": "string", "maxLength": 128 },
+        "documentNumber": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "documentName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "destinationFolderGuid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "destinationFolderPath": { "type": "string", "maxLength": 500 },
+        "templateFolderGuid": { "type": "string", "maxLength": 128 },
+        "templateDocumentGuid": { "type": "string", "maxLength": 128 },
+        "environmentName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "created", "skipped_duplicate", "failed"] },
+        "resultingGuid": { "type": "string", "maxLength": 128 },
+        "resultingUrl": { "type": "string", "maxLength": 2000 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "requestedBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "actorUid", "memberEmails", "requestType", "documentNumber", "documentName", "destinationFolderGuid", "status", "requestedBy", "createdAt", "updatedAt"]
+    },
+    "PwAuditLog": {
+      "title": "PwAuditLog",
+      "description": "Immutable ProjectWise CDE integration audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberEmails": { "type": "array" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "user": { "type": "string", "minLength": 1, "maxLength": 254 },
+        "userRole": { "type": "string", "enum": ["Administrator", "Project Manager", "Contributor", "Viewer"] },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "config_updated",
+            "connection_tested",
+            "disconnected",
+            "sync_started",
+            "sync_completed",
+            "sync_failed",
+            "mapping_updated",
+            "placeholder_created",
+            "template_created",
+            "writeback_toggled"
+          ]
+        },
+        "target": { "type": "string", "maxLength": 260 },
+        "status": { "type": "string", "enum": ["success", "failure", "warning"] },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerUid", "actorUid", "memberEmails", "timestamp", "user", "userRole", "eventType", "status", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup documents keyed by Firebase Auth UID."
+    },
+    "/workspaceMembers/{memberKey}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Workspace user roster and granular permissions keyed by normalized email identifier."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Shared MIDP project documents synced in real time across authorized members."
+    },
+    "/projects/{projectId}/deliverables/{deliverableId}": {
+      "schema": { "$ref": "#/entities/Deliverable" },
+      "description": "Real-time deliverables belonging to a shared MIDP project."
+    },
+    "/projects/{projectId}/auditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail recording deliverable additions, edits, and deletions."
+    },
+    "/projects/{projectId}/presence/{uid}": {
+      "schema": { "$ref": "#/entities/ProjectPresence" },
+      "description": "Active collaborator presence heartbeats for a shared project."
+    },
+    "/projects/{projectId}/cdeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/CdeIntegrationConfig" },
+      "description": "ProjectWise CDE WSG connection profile and schedule settings without plaintext credentials."
+    },
+    "/projects/{projectId}/pwDocuments/{docGuid}": {
+      "schema": { "$ref": "#/entities/PwDocument" },
+      "description": "ProjectWise documents synchronised directly from WSG API keyed by document GUID."
+    },
+    "/projects/{projectId}/pwFolders/{folderGuid}": {
+      "schema": { "$ref": "#/entities/PwFolder" },
+      "description": "ProjectWise folder hierarchy nodes retrieved via WSG API."
+    },
+    "/projects/{projectId}/pwEnvironments/{envId}": {
+      "schema": { "$ref": "#/entities/PwEnvironment" },
+      "description": "ProjectWise environments and dynamically resolved attribute schemas."
+    },
+    "/projects/{projectId}/pwAttributeMappings/{mappingId}": {
+      "schema": { "$ref": "#/entities/PwAttributeMapping" },
+      "description": "Configurable attribute mappings between ProjectWise WSG properties and MIDP fields."
+    },
+    "/projects/{projectId}/pwSyncHistory/{syncId}": {
+      "schema": { "$ref": "#/entities/PwSyncHistory" },
+      "description": "History of manual and scheduled ProjectWise CDE synchronisations."
+    },
+    "/projects/{projectId}/pwPlaceholderRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PwPlaceholderRequest" },
+      "description": "Tracked ProjectWise placeholder and template copy requests."
+    },
+    "/projects/{projectId}/pwAuditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/PwAuditLog" },
+      "description": "Append-only ProjectWise integration audit log."
+    },
+    "/userPreferences/{uid}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Private per-user favourite, recent project, environment, and backup preferences."
+    },
+    "/userPreferences/{uid}/backupSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/BackupSnapshot" },
+      "description": "Private per-user Firestore recovery snapshots replacing browser local storage."
+    },
+    "/workspaceSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Workspace-wide cloud server, sync, and governance settings managed by Administrators."
+    }
+  }
+}

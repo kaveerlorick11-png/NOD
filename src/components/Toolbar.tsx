@@ -1,5 +1,6 @@
 import React from 'react';
-import { History } from 'lucide-react';
+import { History, Users } from 'lucide-react';
+import { ProjectPresence } from '../types';
 
 interface ToolbarProps {
   projectName: string;
@@ -15,6 +16,7 @@ interface ToolbarProps {
   onClearFilters: () => void;
   auditCount: number;
   onOpenAudit: () => void;
+  activeCollaborators?: ProjectPresence[];
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -31,6 +33,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onClearFilters,
   auditCount,
   onOpenAudit,
+  activeCollaborators = [],
 }) => {
   return (
     <div className="bg-white border border-[#d9e2ed] rounded-t-[9px] flex gap-2.5 items-end flex-wrap p-3">
@@ -111,6 +114,18 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       >
         Clear Filters
       </button>
+
+      {activeCollaborators.length > 0 && (
+        <div
+          className="h-[34px] bg-[#eefaf4] border border-[#bde6cf] text-[#197a54] font-bold text-[12px] px-3 rounded-[5px] inline-flex items-center gap-1.5"
+          title={`Active collaborators on ${projectCode}: ${activeCollaborators
+            .map((c) => `${c.displayName} (${c.role})`)
+            .join(', ')}`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span className="tabular-nums">{activeCollaborators.length} active</span>
+        </div>
+      )}
 
       <button
         type="button"

@@ -8,45 +8,129 @@ import {
   RotateCcw,
   Lock,
   CheckCircle2,
+  Mail,
+  Copy,
+  Check,
+  KeyRound,
+  Link2,
+  FolderPlus,
+  ExternalLink,
+  Server,
+  HardDrive,
+  History,
 } from 'lucide-react';
 import {
+  CdeIntegrationConfig,
+  EnterpriseRole,
+  LocalBackupSettings,
+  LocalBackupSnapshot,
   Project,
+  ProjectMemberAccess,
+  ProjectWiseConfig,
+  PwAttributeMapping,
+  PwAuditLogEntry,
+  PwEnvironment,
+  PwFolder,
+  PwSyncHistoryEntry,
   UserPermissions,
   UserRole,
+  WorkspaceEnvironment,
+  WorkspaceServerSettings,
   WorkspaceUser,
 } from '../types';
 import { defaultPermissionsForRole, exportToCSV } from '../utils/helpers';
+import { lookupProjectMemberOverride } from '../services/worksharingService';
+import {
+  LocalBackupSettingsPanel,
+  ServerSettingsPanel,
+} from './ServerBackupSettings';
+import { CdeIntegrationsSettings } from './CdeIntegrationsSettings';
+import { CdeSchedulerSnapshot, CdeSyncHistoryView } from './CdeSyncHistoryView';
+
+export type SettingsSubTab =
+  | 'project'
+  | 'permissions'
+  | 'people'
+  | 'projectwise'
+  | 'cde_history'
+  | 'server'
+  | 'backup';
 
 interface SettingsViewProps {
   project: Project;
+  allProjects: Project[];
   totalProjects: number;
   isAdmin: boolean;
+  canManageProject: boolean;
   users: WorkspaceUser[];
   activeUser: WorkspaceUser;
-  onSelectActiveUser: (userId: string) => void;
-  onSwitchToAdmin: () => void;
-  onLockToNonAdmin: () => void;
+  activeEnvironment: WorkspaceEnvironment;
+  onSwitchEnvironment: (env: WorkspaceEnvironment) => void;
+  onSeedTestingDemo: () => Promise<void>;
+  onResetTestingDemo: () => Promise<void>;
+  initialSubTab?: SettingsSubTab;
+  onSelectSettingsProject: (projectId: string) => void;
   onAddUser: (user: {
     name: string;
     email: string;
     role: UserRole;
+    enterpriseRole?: EnterpriseRole;
     team: string;
     permissions: UserPermissions;
-  }) => void;
-  onUpdateUserRole: (userId: string, role: UserRole) => void;
-  onUpdateUserPermissions: (userId: string, permissions: UserPermissions) => void;
-  onRemoveUser: (userId: string) => void;
+    assignedProjectIds?: string[];
+  }) => Promise<WorkspaceUser | void> | void;
+  onUpdateUserRole: (
+    userId: string,
+    role: UserRole,
+    enterpriseRole?: EnterpriseRole
+  ) => void | Promise<void>;
+  onUpdateUserPermissions: (
+    userId: string,
+    permissions: UserPermissions
+  ) => void | Promise<void>;
+  onRemoveUser: (userId: string) => void | Promise<void>;
+  onUpdateProjectMemberAccess: (
+    project: Project,
+    member: WorkspaceUser,
+    access: ProjectMemberAccess
+  ) => void | Promise<void>;
   onUpdateProjectMeta: (
+    project: Project,
     name: string,
     code: string,
     clientName?: string,
-    infoManager?: string
-  ) => void;
-  onOpenManageCodes: () => void;
+    infoManager?: string,
+    standard?: string
+  ) => void | Promise<void>;
+  onUpdateProjectWiseConfig: (
+    projectId: string,
+    config: ProjectWiseConfig
+  ) => void | Promise<void>;
+  onOpenManageCodes: (projectId: string) => void;
   onOpenNewProject: () => void;
-  onDeleteProject: () => void;
-  onClearDeliverables: () => void;
+  onDeleteProject?: (project: Project) => void;
+  onClearDeliverables?: (project: Project) => void;
+  serverSettings: WorkspaceServerSettings;
+  onSaveServerSettings: (settings: WorkspaceServerSettings) => Promise<void>;
+  backupSettings: LocalBackupSettings;
+  localSnapshots: LocalBackupSnapshot[];
+  onSaveBackupSettings: (settings: LocalBackupSettings) => void;
+  onCreateLocalSnapshot: (label?: string) => void;
+  onDeleteLocalSnapshot: (snapshotId: string) => void;
+  onClearLocalSnapshots: () => void;
+  onRestoreBackupProjects: (projects: Project[], sourceLabel: string) => void;
   onBackToRegister: () => void;
+  cdeConfig?: CdeIntegrationConfig | null;
+  pwEnvironments?: PwEnvironment[];
+  pwAttributeMappings?: PwAttributeMapping[];
+  pwFolders?: PwFolder[];
+  pwSyncHistory?: PwSyncHistoryEntry[];
+  pwAuditLogs?: PwAuditLogEntry[];
+  schedulerStatus?: CdeSchedulerSnapshot | null;
+  onRefreshScheduler?: () => void;
+  onFlushScheduled?: () => void;
+  actorUid?: string;
+  onNotify?: (message: string, tone: 'info' | 'warning' | 'success') => void;
 }
 
 const PERMISSION_LABELS: {
@@ -88,6 +172,23 @@ const PERMISSION_LABELS: {
   },
 ];
 
+const ENTERPRISE_ROLES: { label: EnterpriseRole; legacyRole: UserRole }[] = [
+  { label: 'System Administrator', legacyRole: 'Administrator' },
+  { label: 'Organisation Administrator', legacyRole: 'Administrator' },
+  { label: 'Project Administrator', legacyRole: 'Project Manager' },
+  { label: 'Information Manager', legacyRole: 'Project Manager' },
+  { label: 'Task Team Member', legacyRole: 'Contributor' },
+  { label: 'Reviewer', legacyRole: 'Viewer' },
+  { label: 'Read-only User', legacyRole: 'Viewer' },
+];
+
+const legacyToDefaultEnterpriseRole = (role: UserRole): EnterpriseRole => {
+  if (role === 'Administrator') return 'System Administrator';
+  if (role === 'Project Manager') return 'Information Manager';
+  if (role === 'Contributor') return 'Task Team Member';
+  return 'Read-only User';
+};
+
 const getInitials = (name: string): string => {
   const parts = name.trim().split(/[\s.@_-]+/).filter(Boolean);
   if (parts.length === 0) return 'U';
@@ -97,25 +198,59 @@ const getInitials = (name: string): string => {
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   project,
-  totalProjects,
+  allProjects,
   isAdmin,
+  canManageProject,
   users,
   activeUser,
-  onSelectActiveUser,
-  onSwitchToAdmin,
-  onLockToNonAdmin,
+  activeEnvironment,
+  onSwitchEnvironment,
+  onSeedTestingDemo,
+  onResetTestingDemo,
+  initialSubTab = 'project',
+  onSelectSettingsProject,
   onAddUser,
   onUpdateUserRole,
   onUpdateUserPermissions,
   onRemoveUser,
+  onUpdateProjectMemberAccess,
   onUpdateProjectMeta,
+  onUpdateProjectWiseConfig,
   onOpenManageCodes,
   onOpenNewProject,
   onDeleteProject,
   onClearDeliverables,
+  serverSettings,
+  onSaveServerSettings,
+  backupSettings,
+  localSnapshots,
+  onSaveBackupSettings,
+  onCreateLocalSnapshot,
+  onDeleteLocalSnapshot,
+  onClearLocalSnapshots,
+  onRestoreBackupProjects,
   onBackToRegister,
+  cdeConfig = null,
+  pwEnvironments = [],
+  pwAttributeMappings = [],
+  pwFolders = [],
+  pwSyncHistory = [],
+  pwAuditLogs = [],
+  schedulerStatus = null,
+  onRefreshScheduler,
+  onFlushScheduled,
+  actorUid = '',
+  onNotify,
 }) => {
-  const [settingsSubTab, setSettingsSubTab] = useState<'project' | 'users'>('project');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>(initialSubTab);
+
+  useEffect(() => {
+    if (!isAdmin && (initialSubTab === 'people' || initialSubTab === 'server')) {
+      setSettingsSubTab('project');
+    } else {
+      setSettingsSubTab(initialSubTab);
+    }
+  }, [initialSubTab, isAdmin]);
 
   // Project metadata state
   const [name, setName] = useState(project.name);
@@ -131,34 +266,67 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   );
   const [savedFeedback, setSavedFeedback] = useState(false);
 
-  // Sync local form state when active project changes
+  // Sync local form state when selected project changes
   useEffect(() => {
     setName(project.name);
     setCode(project.code);
     setClientName(project.clientName || 'Transport & Infrastructure Authority');
     setInfoManager(project.informationManager || 'NOD Digital Information Delivery Lead');
     setStandard(project.standard || 'ISO 19650-2:2018 (National Annex)');
-  }, [project.id, project.name, project.code, project.clientName, project.informationManager, project.standard]);
+  }, [
+    project.id,
+    project.name,
+    project.code,
+    project.clientName,
+    project.informationManager,
+    project.standard,
+  ]);
 
-  // Add User form state
+  // Add & Invite User form state
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newTeam, setNewTeam] = useState('Civil Engineering');
   const [newRole, setNewRole] = useState<UserRole>('Contributor');
+  const [newEnterpriseRole, setNewEnterpriseRole] =
+    useState<EnterpriseRole>('Task Team Member');
   const [newPermissions, setNewPermissions] = useState<UserPermissions>(() =>
     defaultPermissionsForRole('Contributor')
   );
+  const [assignedProjectIds, setAssignedProjectIds] = useState<string[]>(() =>
+    allProjects.map((p) => p.id)
+  );
   const [userFormError, setUserFormError] = useState('');
   const [userFormSuccess, setUserFormSuccess] = useState('');
+  const [inviteTarget, setInviteTarget] = useState<{
+    name: string;
+    email: string;
+    role: UserRole;
+    projectCodes: string[];
+  } | null>(null);
+  const [copiedType, setCopiedType] = useState<'link' | 'message' | null>(null);
 
-  const handleSaveMeta = (e: React.FormEvent) => {
+  // Keep assignedProjectIds updated when new projects are added
+  useEffect(() => {
+    setAssignedProjectIds((prev) => {
+      const existingSet = new Set(prev);
+      const allIds = allProjects.map((p) => p.id);
+      if (prev.length === 0) return allIds;
+      const merged = allIds.filter((id) => existingSet.has(id));
+      const newOnes = allIds.filter((id) => !existingSet.has(id));
+      return [...merged, ...newOnes];
+    });
+  }, [allProjects.length]);
+
+  const handleSaveMeta = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !code.trim()) return;
-    onUpdateProjectMeta(
+    await onUpdateProjectMeta(
+      project,
       name.trim(),
       code.trim().toUpperCase(),
       clientName.trim(),
-      infoManager.trim()
+      infoManager.trim(),
+      standard.trim()
     );
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2500);
@@ -166,7 +334,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleNewRoleChange = (role: UserRole) => {
     setNewRole(role);
+    setNewEnterpriseRole(legacyToDefaultEnterpriseRole(role));
     setNewPermissions(defaultPermissionsForRole(role));
+  };
+
+  const handleNewEnterpriseRoleChange = (enterpriseRole: EnterpriseRole) => {
+    setNewEnterpriseRole(enterpriseRole);
+    const mapped =
+      ENTERPRISE_ROLES.find((r) => r.label === enterpriseRole)?.legacyRole || 'Viewer';
+    setNewRole(mapped);
+    const basePerms = defaultPermissionsForRole(mapped);
+    if (enterpriseRole === 'Reviewer') {
+      basePerms.canImportExport = true;
+    }
+    setNewPermissions(basePerms);
   };
 
   const handleToggleNewPerm = (key: keyof UserPermissions) => {
@@ -177,49 +358,135 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }));
   };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleToggleAssignedProject = (projectId: string) => {
+    setAssignedProjectIds((prev) =>
+      prev.includes(projectId)
+        ? prev.filter((id) => id !== projectId)
+        : [...prev, projectId]
+    );
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = newName.trim();
     const cleanEmail = newEmail.trim().toLowerCase();
 
     if (!cleanName) {
-      setUserFormError('Please enter the user’s full name.');
+      setUserFormError('Please enter the colleague’s full name.');
       return;
     }
-    if (!cleanEmail) {
-      setUserFormError('Please enter an email address or user identifier.');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setUserFormError('Please enter a valid email address.');
       return;
     }
     if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-      setUserFormError(`A user with identifier "${cleanEmail}" already exists.`);
+      setUserFormError(`A user with email "${cleanEmail}" already exists.`);
       return;
     }
 
-    onAddUser({
+    const projectCodes = allProjects
+      .filter((p) => assignedProjectIds.includes(p.id))
+      .map((p) => p.code);
+
+    await onAddUser({
       name: cleanName,
       email: cleanEmail,
       role: newRole,
+      enterpriseRole: newEnterpriseRole,
       team: newTeam.trim() || 'General',
       permissions: {
         ...newPermissions,
         canCreateProject: newRole === 'Administrator' ? newPermissions.canCreateProject : false,
       },
+      assignedProjectIds,
+    });
+
+    setInviteTarget({
+      name: cleanName,
+      email: cleanEmail,
+      role: newRole,
+      projectCodes,
     });
 
     setNewName('');
     setNewEmail('');
     setNewTeam('Civil Engineering');
     setNewRole('Contributor');
+    setNewEnterpriseRole('Task Team Member');
     setNewPermissions(defaultPermissionsForRole('Contributor'));
     setUserFormError('');
-    setUserFormSuccess(`Added ${cleanName} (${newRole}) to workspace.`);
-    setTimeout(() => setUserFormSuccess(''), 3000);
+    setUserFormSuccess(
+      `Provisioned ${cleanName} (${newEnterpriseRole}) and prepared invite for ${cleanEmail}.`
+    );
+    setTimeout(() => setUserFormSuccess(''), 4000);
+  };
+
+  const handlePrepareInviteForExistingUser = (u: WorkspaceUser) => {
+    const projectCodes = allProjects
+      .filter((p) => {
+        const override = lookupProjectMemberOverride(
+          p.memberPermissions,
+          u.email,
+          u.id,
+          u.uid
+        );
+        if (override) return override.enabled;
+        return (p.memberEmails || []).includes(u.email.toLowerCase());
+      })
+      .map((p) => p.code);
+
+    setInviteTarget({
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      projectCodes,
+    });
+  };
+
+  const workspaceUrl =
+    typeof window !== 'undefined' ? window.location.origin : 'https://midp-workspace.app';
+
+  const getPersonalInviteLink = (targetEmail: string) =>
+    `${workspaceUrl}/?invite=${encodeURIComponent(targetEmail.trim().toLowerCase())}`;
+
+  const buildInviteText = (target: NonNullable<typeof inviteTarget>) => {
+    const projLine =
+      target.projectCodes.length > 0
+        ? `Assigned Projects: ${target.projectCodes.join(', ')}`
+        : 'Workspace Access Granted';
+    return [
+      `Hi ${target.name},`,
+      '',
+      `You have been invited by ${activeUser.name} to collaborate in the Nicholas O'Dwyer Information Delivery Plan (MIDP/TIDP) workspace.`,
+      '',
+      `Role: ${target.role}`,
+      projLine,
+      `Sign-in Email: ${target.email}`,
+      `Workspace Link: ${getPersonalInviteLink(target.email)}`,
+      '',
+      `Open the link above and sign in with ${target.email} to start editing in real time.`,
+    ].join('\n');
+  };
+
+  const handleCopyInvite = async (mode: 'link' | 'message') => {
+    if (!inviteTarget) return;
+    const content =
+      mode === 'link'
+        ? getPersonalInviteLink(inviteTarget.email)
+        : buildInviteText(inviteTarget);
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedType(mode);
+      setTimeout(() => setCopiedType(null), 2200);
+    } catch {
+      // Fallback ignored if clipboard permission unavailable
+    }
   };
 
   const adminCount = users.filter((u) => u.role === 'Administrator').length;
 
-  // Strict Admin-only Gate
-  if (!isAdmin) {
+  // Allow Workspace Administrators OR Project Managers of the selected project
+  if (!isAdmin && !canManageProject) {
     return (
       <div className="bg-white border border-[#d9e2ed] border-t-0 p-8 sm:p-12 min-h-[480px] shadow-sm rounded-b-[8px] flex flex-col items-center justify-center text-center">
         <div className="max-w-md w-full bg-[#fcfdfe] border border-[#d9e2ed] rounded-[13px] p-8 shadow-[0_10px_30px_rgba(20,37,61,0.06)]">
@@ -227,121 +494,234 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             🔒
           </div>
           <div className="inline-block px-2.5 py-0.5 mb-2 rounded bg-[#14253d] text-white text-[10px] font-bold uppercase tracking-wider">
-            Admin Only
+            Restricted Settings
           </div>
           <h2 className="text-[20px] font-bold text-[#14253d] mb-2 tracking-tight">
-            Administrator Access Required
+            Administrator or Project Manager Required
           </h2>
           <p className="text-[13px] text-[#6c7e90] leading-relaxed mb-2">
             Signed in as <strong>{activeUser.name}</strong> ({activeUser.role}).
           </p>
           <p className="text-[13px] text-[#6c7e90] leading-relaxed mb-6">
-            The <strong>Project Settings &amp; User Permissions</strong> workspace is restricted to
-            Administrator accounts only.
+            Project configuration and access settings for <strong>{project.code}</strong> are
+            restricted to Workspace Administrators and assigned Project Managers.
           </p>
 
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              onClick={onSwitchToAdmin}
-              className="w-full bg-[#2366a4] text-white hover:bg-[#194f82] rounded-[6px] py-2.5 px-4 font-bold text-[13px] transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-2"
-            >
-              <span>🛡️</span> Authenticate as Administrator
-            </button>
-            <button
-              type="button"
-              onClick={onBackToRegister}
-              className="w-full bg-white border border-[#cbd6e4] hover:bg-[#f8fafc] text-[#263449] rounded-[6px] py-2.5 px-4 font-bold text-[13px] transition-colors cursor-pointer"
-            >
-              ← Return to MIDP Register
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onBackToRegister}
+            className="w-full bg-[#2366a4] hover:bg-[#194f82] text-white border border-[#2366a4] rounded-[6px] py-2.5 px-4 font-bold text-[13px] transition-colors cursor-pointer shadow-sm"
+          >
+            ← Return to MIDP Register
+          </button>
         </div>
       </div>
     );
   }
 
+  const projectEnabledMemberCount = users.filter((u) => {
+    const override = lookupProjectMemberOverride(
+      project.memberPermissions,
+      u.email,
+      u.id,
+      u.uid
+    );
+    if (override) return override.enabled;
+    return (project.memberEmails || []).includes(u.email.toLowerCase());
+  }).length;
+
   return (
-    <div className="bg-white border border-[#d9e2ed] border-t-0 p-6 min-h-[500px] shadow-sm rounded-b-[8px]">
-      {/* Settings Top Bar */}
-      <div className="flex items-center justify-between pb-4 border-b border-[#edf2f7] mb-4 flex-wrap gap-3">
+    <div className="bg-white border border-[#d9e2ed] p-5 sm:p-6 min-h-[540px] shadow-sm rounded-[8px]">
+      {/* Settings Top Bar with Project Switcher & + New Project */}
+      <div className="flex items-start lg:items-center justify-between pb-4 border-b border-[#edf2f7] mb-4 flex-wrap gap-3">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-[20px] font-bold text-[#14253d] m-0">
-              Project Settings &amp; Administration
+              Workspace &amp; Project Settings
             </h2>
             <span className="bg-[#14253d] text-white font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded">
-              🛡️ Admin Access Granted
-            </span>
-            <span className="bg-[#eaf3fc] text-[#1e3a5f] font-mono text-[11px] font-bold px-2 py-0.5 rounded border border-[#bdd7ee]">
-              {project.code}
+              {isAdmin ? 'Admin Access' : 'Project Manager Access'}
             </span>
           </div>
           <p className="text-[12px] text-[#6c7e90] mt-1 m-0">
-            Configure project metadata, ISO 19650 naming lists, and workspace user access permissions.
+            Configure project setup, per-project permissions, people &amp; invitations,
+            ProjectWise, cloud server sync, and Cloudflare D1 &amp; R2 backups.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onLockToNonAdmin}
-            className="bg-white text-[#6c7e90] border border-[#cbd6e4] hover:bg-[#f8fafc] rounded-[6px] px-3 py-2 font-medium text-[12px] transition-colors cursor-pointer flex items-center gap-1.5"
-            title="Switch to a non-Admin user to lock Admin settings"
-          >
-            <span>🔒</span> Lock Settings
-          </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 bg-[#f5f8fc] border border-[#d2dfec] rounded-[6px] px-2.5 py-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5b6f84]">
+              Project:
+            </span>
+            <select
+              aria-label="Select project to configure"
+              value={project.id}
+              onChange={(e) => onSelectSettingsProject(e.target.value)}
+              className="bg-transparent border-0 text-[12px] font-bold text-[#14253d] focus:outline-none cursor-pointer max-w-[230px]"
+            >
+              {allProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.code} — {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {isAdmin && activeUser.permissions.canCreateProject && (
+            <button
+              type="button"
+              onClick={onOpenNewProject}
+              className="bg-[#2366a4] text-white border border-[#2366a4] hover:bg-[#194f82] rounded-[6px] px-3 py-2 font-bold text-[12px] transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>+ New Project</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onBackToRegister}
-            className="bg-white text-[#2366a4] border border-[#bdd7ee] hover:bg-[#edf6ff] rounded-[6px] px-3.5 py-2 font-bold text-[13px] transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+            className="bg-white text-[#2366a4] border border-[#bdd7ee] hover:bg-[#edf6ff] rounded-[6px] px-3 py-2 font-bold text-[12px] transition-colors cursor-pointer inline-flex items-center gap-1.5"
           >
-            <span>←</span> Back to MIDP Register
+            <span>←</span>
+            <span>Back to Register</span>
           </button>
         </div>
       </div>
 
       {/* Settings Sub-Navigation Tabs */}
-      <div className="flex items-center gap-2 mb-6 border-b border-[#e4ecf5] pb-0">
+      <div className="flex items-center gap-1 sm:gap-2 mb-6 border-b border-[#e4ecf5] overflow-x-auto">
         <button
           type="button"
           onClick={() => setSettingsSubTab('project')}
-          className={`px-4 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 ${
+          className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
             settingsSubTab === 'project'
               ? 'border-b-[#2366a4] text-[#2366a4]'
               : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
           }`}
         >
           <SettingsIcon className="w-4 h-4" />
-          <span>Project Configuration</span>
+          <span>Project Setup ({project.code})</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setSettingsSubTab('users')}
-          className={`px-4 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 ${
-            settingsSubTab === 'users'
+          onClick={() => setSettingsSubTab('permissions')}
+          className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
+            settingsSubTab === 'permissions'
               ? 'border-b-[#2366a4] text-[#2366a4]'
               : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>Add / Remove Users &amp; Permissions</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eaf3fc] text-[#1c5580] border border-[#bdd7ee] font-bold">
-            {users.length}
-          </span>
+          <KeyRound className="w-4 h-4" />
+          <span>Project Permissions</span>
+          {isAdmin && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eaf3fc] text-[#1c5580] border border-[#bdd7ee] font-bold">
+              {projectEnabledMemberCount}/{users.length}
+            </span>
+          )}
+        </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setSettingsSubTab('people')}
+            className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
+              settingsSubTab === 'people'
+                ? 'border-b-[#2366a4] text-[#2366a4]'
+                : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>People &amp; Invites</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eaf3fc] text-[#1c5580] border border-[#bdd7ee] font-bold">
+              {users.length}
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setSettingsSubTab('projectwise')}
+          className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
+            settingsSubTab === 'projectwise'
+              ? 'border-b-[#2366a4] text-[#2366a4]'
+              : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
+          }`}
+        >
+          <Link2 className="w-4 h-4" />
+          <span>CDE Integrations</span>
+          {(cdeConfig?.status === 'connected' || project.projectWise?.status === 'connected') ? (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eefaf4] text-[#197a54] border border-[#bde6cf] font-bold">
+              Connected
+            </span>
+          ) : (cdeConfig?.enabled || project.projectWise?.enabled) ? (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#edf6ff] text-[#1c5580] border border-[#bdd7ee] font-bold">
+              Configured
+            </span>
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSettingsSubTab('cde_history')}
+          className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
+            settingsSubTab === 'cde_history'
+              ? 'border-b-[#2366a4] text-[#2366a4]'
+              : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          <span>Synchronisation History</span>
+          {pwSyncHistory.length > 0 && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eaf3fc] text-[#1c5580] border border-[#bdd7ee] font-bold">
+              {pwSyncHistory.length}
+            </span>
+          )}
+        </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setSettingsSubTab('server')}
+            className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
+              settingsSubTab === 'server'
+                ? 'border-b-[#2366a4] text-[#2366a4]'
+                : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
+            }`}
+          >
+            <Server className="w-4 h-4" />
+            <span>Server Settings</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setSettingsSubTab('backup')}
+          className={`px-3.5 py-2.5 text-[13px] font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 bg-transparent border-t-0 border-l-0 border-r-0 whitespace-nowrap ${
+            settingsSubTab === 'backup'
+              ? 'border-b-[#2366a4] text-[#2366a4]'
+              : 'border-b-transparent text-[#6c7e90] hover:text-[#14253d]'
+          }`}
+        >
+          <HardDrive className="w-4 h-4" />
+          <span>Cloud Backup</span>
+          {localSnapshots.length > 0 && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eaf3fc] text-[#1c5580] border border-[#bdd7ee] font-bold">
+              {localSnapshots.length}
+            </span>
+          )}
         </button>
       </div>
 
-      {/* SUB-TAB 1: PROJECT CONFIGURATION */}
+      {/* SUB-TAB 1: PROJECT SETUP */}
       {settingsSubTab === 'project' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left 2 Cols: Main Settings */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Section 1: Project Metadata */}
             <div className="bg-[#fbfcfe] border border-[#e4ecf5] rounded-[9px] p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <h3 className="text-[15px] font-bold text-[#14253d] mb-1">
-                Project Identification
+                Project Identification ({project.code})
               </h3>
               <p className="text-[12px] text-[#6c7e90] mb-4">
                 Basic project identification used in the document container structure and reports.
@@ -436,7 +816,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </form>
             </div>
 
-            {/* Section 2: ISO 19650 Naming Rules & Dropdown Lists */}
             <div className="bg-[#fbfcfe] border border-[#e4ecf5] rounded-[9px] p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div>
@@ -444,12 +823,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     Document Naming Standard &amp; Code Lists
                   </h3>
                   <p className="text-[12px] text-[#6c7e90] mt-0.5 m-0">
-                    Manage the 9 approved naming containers for this project.
+                    Manage the 9 approved naming containers for {project.code}.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={onOpenManageCodes}
+                  onClick={() => onOpenManageCodes(project.id)}
                   className="bg-[#edf6ff] border border-[#b5d5ef] text-[#205a87] hover:bg-[#dceefa] rounded-[6px] px-3.5 py-2 text-[12px] font-bold transition-colors cursor-pointer flex items-center gap-1.5"
                 >
                   <span>⚙</span> Manage Dropdown Code Lists
@@ -459,78 +838,87 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="bg-white border border-[#dce6f2] rounded-[7px] p-3 text-[12px] mt-3 space-y-2">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[#334a64]">
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">1. Project</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      1. Project
+                    </span>
                     <span className="font-mono font-bold text-[#14253d]">{project.code}</span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">2. Phase</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.phase?.length || 5} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      2. Phase
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.phase?.length || 5} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">3. Element/System</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.element?.length || 2} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      3. Element/System
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.element?.length || 2} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">4. Spatial</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.spatial?.length || 3} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      4. Spatial
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.spatial?.length || 3} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">5. Level</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.level?.length || 5} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      5. Level
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.level?.length || 5} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">6. Info Type</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.informationType?.length || 7} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      6. Info Type
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.informationType?.length || 7} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">7. Originator</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.originator?.length || 1} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      7. Originator
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.originator?.length || 1} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">8. Role</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.projectRole?.length || 7} codes</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      8. Role
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.projectRole?.length || 7} codes
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
-                    <span className="text-[#788899] block text-[10px] uppercase font-bold">9. Number</span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.codeLists?.number?.length || 100} sequential</span>
+                    <span className="text-[#788899] block text-[10px] uppercase font-bold">
+                      9. Number
+                    </span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.number?.length || 100} sequential
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right Col: Admin, Workspace Status, Backup & Danger Zone */}
           <div className="space-y-6">
-            {/* Admin & Project Provisioning Card */}
-            <div className="bg-[#fcfdfe] border border-[#d3e2f2] rounded-[9px] p-5 shadow-[0_1px_3px_rgba(20,37,61,0.04)]">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <h3 className="text-[15px] font-bold text-[#14253d] m-0 flex items-center gap-2">
-                  <span>Admin · Project Management</span>
-                  <span className="text-[10px] uppercase font-bold bg-[#14253d] text-white px-2 py-0.5 rounded">
-                    Admin Only
-                  </span>
-                </h3>
-              </div>
-              <p className="text-[12px] text-[#6c7e90] mb-3">
-                Admin users are only allowed to create a new project.
-              </p>
-
-              <button
-                type="button"
-                onClick={onOpenNewProject}
-                className="w-full bg-[#2366a4] text-white border border-[#2366a4] hover:bg-[#194f82] rounded-[6px] py-2.5 px-3 font-bold text-[13px] transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
-              >
-                <span>+</span> New Project
-              </button>
-            </div>
-
-            {/* Workspace Data Card */}
             <div className="bg-[#fbfcfe] border border-[#e4ecf5] rounded-[9px] p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <h3 className="text-[15px] font-bold text-[#14253d] mb-1">
-                Data &amp; Storage Information
+                Cloud Worksharing &amp; Backup
               </h3>
               <p className="text-[12px] text-[#6c7e90] mb-4">
-                Local offline storage status and backup tools.
+                Real-time workspace server status for {project.code}.
               </p>
 
               <div className="space-y-3 text-[12px]">
@@ -539,80 +927,291 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span className="font-bold text-[#14253d]">{project.rows.length} records</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#edf2f7]">
-                  <span className="text-[#6c7e90]">Storage Key:</span>
-                  <span className="font-mono text-[11px] text-[#2b4c6e]">nod_midp_web_prototype_v2</span>
+                  <span className="text-[#6c7e90]">Project Team Access:</span>
+                  <span className="font-bold text-[#14253d]">
+                    {projectEnabledMemberCount} members
+                  </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#edf2f7]">
-                  <span className="text-[#6c7e90]">Save Mode:</span>
-                  <span className="text-[#197a54] font-semibold">Automatic on edit</span>
+                  <span className="text-[#6c7e90]">ProjectWise Status:</span>
+                  <span className="font-semibold text-[#2b4c6e]">
+                    {project.projectWise?.enabled ? 'Configured' : 'Not connected'}
+                  </span>
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-2 space-y-2">
                   <button
                     type="button"
                     onClick={() => exportToCSV(project)}
                     className="w-full bg-white border border-[#c5d3e1] hover:bg-[#ecf5ff] text-[#14253d] rounded-[6px] py-2 text-[12px] font-bold transition-colors cursor-pointer"
                   >
-                    Export Project CSV Backup
+                    Export {project.code} CSV Backup
                   </button>
+                  {onClearDeliverables && (isAdmin || canManageProject) && (
+                    <button
+                      type="button"
+                      onClick={() => onClearDeliverables(project)}
+                      className="w-full bg-white border border-[#f0c2c5] hover:bg-[#ffeeee] text-[#a53e46] rounded-[6px] py-2 text-[12px] font-bold transition-colors cursor-pointer"
+                    >
+                      Clear {project.code} Deliverables
+                    </button>
+                  )}
+                  {onDeleteProject && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteProject(project)}
+                      className="w-full bg-[#fdf2f2] border border-[#f5c2c5] hover:bg-[#fee2e2] text-[#a53e46] rounded-[6px] py-2 text-[12px] font-bold transition-colors cursor-pointer"
+                    >
+                      Delete Project {project.code}
+                    </button>
+                  )}
                 </div>
-              </div>
-            </div>
-
-            {/* Danger Zone */}
-            <div className="bg-[#fff9f9] border border-[#f5d0d2] rounded-[9px] p-5">
-              <h3 className="text-[14px] font-bold text-[#a53e46] mb-1">
-                Project Actions &amp; Danger Zone
-              </h3>
-              <p className="text-[11px] text-[#8e4f53] mb-4">
-                Irreversible actions for project <strong>{project.code}</strong>.
-              </p>
-
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={onClearDeliverables}
-                  className="w-full bg-white text-[#a53e46] border border-[#f0c2c5] hover:bg-[#ffeeee] rounded-[6px] py-2 text-[12px] font-bold transition-colors cursor-pointer"
-                >
-                  Clear All Deliverables
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onDeleteProject}
-                  disabled={totalProjects <= 1}
-                  title={totalProjects <= 1 ? 'Cannot delete the only remaining project.' : undefined}
-                  className="w-full bg-[#a53e46] disabled:bg-[#d8a8ab] text-white border border-[#a53e46] disabled:border-[#d8a8ab] hover:enabled:bg-[#882e35] rounded-[6px] py-2 text-[12px] font-bold transition-colors cursor-pointer"
-                >
-                  Delete This Project
-                </button>
-                {totalProjects <= 1 && (
-                  <span className="text-[10px] text-[#995558] block text-center">
-                    At least one project must remain in the workspace.
-                  </span>
-                )}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* SUB-TAB 2: ADD / REMOVE USERS & PERMISSION SETTINGS */}
-      {settingsSubTab === 'users' && (
+      {/* SUB-TAB 2: PER-PROJECT PERMISSIONS */}
+      {settingsSubTab === 'permissions' && (
+        <div className="space-y-5">
+          <div className="bg-[#f7fafe] border border-[#d2e3f4] rounded-[9px] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-[15px] font-bold text-[#14253d] m-0">
+                  Access &amp; Permissions for {project.code}
+                </h3>
+                <span className="text-[11px] font-semibold text-[#475e77]">
+                  — {project.name}
+                </span>
+              </div>
+              <p className="text-[12px] text-[#6c7e90] m-0 mt-0.5">
+                Control which workspace members can open this project and customize their role and
+                deliverable permissions specifically for <strong>{project.code}</strong>.
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setSettingsSubTab('people')}
+                className="bg-white border border-[#b5d5ef] hover:bg-[#edf6ff] text-[#205a87] rounded-[6px] px-3 py-1.5 text-[12px] font-bold cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Add / Invite New Person</span>
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            {users.map((u) => {
+              const override = lookupProjectMemberOverride(
+                project.memberPermissions,
+                u.email,
+                u.id,
+                u.uid
+              );
+              const isWorkspaceAdmin = u.role === 'Administrator';
+              const isEnabled = override
+                ? override.enabled
+                : (project.memberEmails || []).includes(u.email.toLowerCase()) ||
+                  isWorkspaceAdmin;
+              const effectiveRole: UserRole = override ? override.role : u.role;
+              const effectivePerms: UserPermissions = override
+                ? override.permissions
+                : u.permissions;
+              const isSelf = u.id === activeUser.id;
+              const lockProjectRemoval = isSelf || isWorkspaceAdmin;
+              const lockRoleEdit = !isEnabled || isWorkspaceAdmin || (!isAdmin && effectiveRole === 'Administrator');
+
+              const commitAccess = (next: ProjectMemberAccess) => {
+                onUpdateProjectMemberAccess(project, u, next);
+              };
+
+              return (
+                <div
+                  key={u.id}
+                  className={`border rounded-[9px] p-4 transition-colors ${
+                    isEnabled
+                      ? 'bg-white border-[#dce6f2]'
+                      : 'bg-[#f8fafc] border-[#e2e8f0] opacity-80'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#edf2f7]">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-[#14253d] text-white text-[12px] font-bold flex items-center justify-center shrink-0">
+                        {getInitials(u.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-[14px] text-[#14253d]">{u.name}</span>
+                          {override && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fff8e7] text-[#855400] border border-[#f2dca6]">
+                              Custom Project Rule
+                            </span>
+                          )}
+                          {!u.uid && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5fa] text-[#6c7e90] border border-[#dce6f2]">
+                              Invited (Pending Sign-In)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[12px] text-[#6c7e90] font-mono text-[11px]">
+                          {u.email} {u.team ? `· ${u.team}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <label
+                        title={
+                          lockProjectRemoval
+                            ? 'Workspace Administrators always retain access to workspace projects'
+                            : `Grant or revoke ${u.name}'s access to ${project.code}`
+                        }
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[6px] border text-[12px] font-bold select-none ${
+                          isEnabled
+                            ? 'bg-[#eefaf4] text-[#197a54] border-[#bde6cf]'
+                            : 'bg-white text-[#6c7e90] border-[#cbd6e4]'
+                        } ${lockProjectRemoval ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isEnabled}
+                          disabled={lockProjectRemoval}
+                          onChange={() =>
+                            commitAccess({
+                              enabled: !isEnabled,
+                              role: effectiveRole,
+                              permissions: effectivePerms,
+                            })
+                          }
+                          className="accent-[#197a54] cursor-pointer"
+                        />
+                        <span>{isEnabled ? `Access Enabled` : `No Access`}</span>
+                      </label>
+
+                      <select
+                        value={effectiveRole}
+                        disabled={lockRoleEdit}
+                        title={
+                          isWorkspaceAdmin
+                            ? 'Workspace Administrators retain Administrator permissions'
+                            : `Set ${u.name}'s role inside ${project.code}`
+                        }
+                        onChange={(e) => {
+                          const nextRole = e.target.value as UserRole;
+                          if (!isAdmin && nextRole === 'Administrator') return;
+                          commitAccess({
+                            enabled: isEnabled,
+                            role: nextRole,
+                            permissions: defaultPermissionsForRole(nextRole),
+                          });
+                        }}
+                        className="h-[32px] border border-[#cbd6e4] rounded-[5px] px-2 text-[12px] font-bold bg-white text-[#14253d] disabled:opacity-55 cursor-pointer"
+                      >
+                        {isAdmin && <option value="Administrator">Project Admin</option>}
+                        <option value="Project Manager">Project Manager</option>
+                        <option value="Contributor">Contributor</option>
+                        <option value="Viewer">Viewer</option>
+                      </select>
+
+                      {override && !isWorkspaceAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            commitAccess({
+                              enabled: true,
+                              role: u.role === 'Administrator' ? 'Project Manager' : u.role,
+                              permissions: defaultPermissionsForRole(
+                                u.role === 'Administrator' ? 'Project Manager' : u.role
+                              ),
+                            })
+                          }
+                          className="h-[32px] px-2.5 bg-white hover:bg-[#f1f5fa] text-[#475e77] border border-[#cbd6e4] rounded-[5px] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                          title="Reset project permissions to workspace default"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isEnabled && (
+                    <div className="pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {PERMISSION_LABELS.map((perm) => {
+                        const lockedAdminOnly =
+                          perm.adminOnly && effectiveRole !== 'Administrator';
+                        const lockedSelf =
+                          perm.key === 'canManageSettings' &&
+                          isSelf &&
+                          effectiveRole === 'Administrator';
+                        const disabled = lockedAdminOnly || lockedSelf;
+                        const checked = effectivePerms[perm.key];
+
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`flex items-center gap-2 p-2 rounded-[6px] border text-[12px] transition-colors select-none ${
+                              checked
+                                ? 'bg-[#f4f9ff] border-[#c5ddf5] text-[#14253d]'
+                                : 'bg-[#f9fbfd] border-[#e6edf5] text-[#6c7e90]'
+                            } ${
+                              disabled
+                                ? 'opacity-60 cursor-not-allowed'
+                                : 'cursor-pointer hover:border-[#9ec4ea]'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={disabled}
+                              onChange={() =>
+                                commitAccess({
+                                  enabled: isEnabled,
+                                  role: effectiveRole,
+                                  permissions: {
+                                    ...effectivePerms,
+                                    [perm.key]: !checked,
+                                  },
+                                })
+                              }
+                              className="accent-[#2366a4] cursor-pointer shrink-0"
+                            />
+                            <span className="font-semibold truncate flex items-center gap-1">
+                              {perm.label}
+                              {lockedAdminOnly && (
+                                <Lock className="w-3 h-3 text-[#8e9aa8] shrink-0" />
+                              )}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 3: PEOPLE & INVITES */}
+      {settingsSubTab === 'people' && (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          {/* Left Column: Add New User Form */}
-          <div className="xl:col-span-1">
+          {/* Left Column: Add & Invite Person Form */}
+          <div className="xl:col-span-1 space-y-4">
             <div className="bg-[#fbfcfe] border border-[#d3e2f2] rounded-[9px] p-5 shadow-[0_1px_3px_rgba(20,37,61,0.04)]">
               <div className="flex items-center gap-2 mb-1">
                 <div className="w-7 h-7 rounded-[6px] bg-[#eaf3fc] border border-[#bdd7ee] text-[#2366a4] flex items-center justify-center">
                   <UserPlus className="w-4 h-4" />
                 </div>
                 <h3 className="text-[15px] font-bold text-[#14253d] m-0">
-                  Add Workspace User
+                  Add &amp; Invite Person
                 </h3>
               </div>
               <p className="text-[12px] text-[#6c7e90] mb-4">
-                Provision a team member and configure their MIDP/TIDP permissions.
+                Authorize a colleague&apos;s workspace email, assign their initial projects, and
+                send them a workspace invitation.
               </p>
 
               {userFormError && (
@@ -648,7 +1247,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="flex flex-col gap-1">
                   <label className="text-[#6c7e90] font-bold text-[11px] uppercase tracking-[0.3px]">
-                    Email / User ID
+                    Workspace Email Address
                   </label>
                   <input
                     type="email"
@@ -687,18 +1286,81 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="h-[36px] border border-[#cbd6e4] rounded-[5px] px-2 text-[13px] bg-white text-[#14253d] font-semibold focus:outline-none focus:ring-1 focus:ring-[#237dca]"
                     >
                       <option value="Administrator">Administrator</option>
+                      <option value="Project Manager">Project Manager</option>
                       <option value="Contributor">Contributor</option>
                       <option value="Viewer">Viewer</option>
                     </select>
                   </div>
                 </div>
 
-                {/* Permission Settings for New User */}
-                <div className="pt-1">
-                  <div className="text-[#6c7e90] font-bold text-[11px] uppercase tracking-[0.3px] mb-2">
-                    Initial Permission Settings
+                <div className="flex flex-col gap-1">
+                  <label className="text-[#6c7e90] font-bold text-[11px] uppercase tracking-[0.3px]">
+                    Enterprise RBAC Role
+                  </label>
+                  <select
+                    value={newEnterpriseRole}
+                    onChange={(e) =>
+                      handleNewEnterpriseRoleChange(e.target.value as EnterpriseRole)
+                    }
+                    className="h-[36px] border border-[#cbd6e4] rounded-[5px] px-2 text-[13px] bg-white text-[#14253d] font-semibold focus:outline-none focus:ring-1 focus:ring-[#237dca]"
+                  >
+                    {ENTERPRISE_ROLES.map((er) => (
+                      <option key={er.label} value={er.label}>
+                        {er.label} ({er.legacyRole})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Assign Initial Projects */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[#6c7e90] font-bold text-[11px] uppercase tracking-[0.3px]">
+                      Assign to Projects
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAssignedProjectIds(
+                          assignedProjectIds.length === allProjects.length
+                            ? []
+                            : allProjects.map((p) => p.id)
+                        )
+                      }
+                      className="text-[11px] font-bold text-[#2366a4] bg-transparent border-0 cursor-pointer p-0"
+                    >
+                      {assignedProjectIds.length === allProjects.length
+                        ? 'Clear all'
+                        : 'Select all'}
+                    </button>
                   </div>
-                  <div className="bg-white border border-[#dce6f2] rounded-[7px] p-2.5 space-y-2">
+                  <div className="bg-white border border-[#dce6f2] rounded-[7px] p-2 max-h-[120px] overflow-y-auto space-y-1">
+                    {allProjects.map((p) => (
+                      <label
+                        key={p.id}
+                        className="flex items-center gap-2 text-[12px] p-1 rounded hover:bg-[#f5faff] cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={assignedProjectIds.includes(p.id)}
+                          onChange={() => handleToggleAssignedProject(p.id)}
+                          className="accent-[#2366a4] cursor-pointer"
+                        />
+                        <span className="font-mono font-bold text-[#1e3a5f] text-[11px]">
+                          {p.code}
+                        </span>
+                        <span className="text-[#475e77] truncate">{p.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Default Permissions */}
+                <div className="pt-1">
+                  <div className="text-[#6c7e90] font-bold text-[11px] uppercase tracking-[0.3px] mb-1.5">
+                    Workspace Default Permissions
+                  </div>
+                  <div className="bg-white border border-[#dce6f2] rounded-[7px] p-2.5 space-y-1.5">
                     {PERMISSION_LABELS.map((perm) => {
                       const lockedAdminOnly = perm.adminOnly && newRole !== 'Administrator';
                       const checked = newPermissions[perm.key];
@@ -723,7 +1385,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <span>{perm.label}</span>
                               {lockedAdminOnly && <Lock className="w-3 h-3 text-[#8e9aa8]" />}
                             </div>
-                            <div className="text-[10px] text-[#6c7e90]">{perm.hint}</div>
                           </div>
                         </label>
                       );
@@ -736,29 +1397,185 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="w-full bg-[#2366a4] text-white border border-[#2366a4] hover:bg-[#194f82] rounded-[6px] py-2.5 px-3 font-bold text-[13px] transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>Add User to Workspace</span>
+                  <span>Add &amp; Prepare Invite</span>
                 </button>
               </form>
             </div>
           </div>
 
-          {/* Right 2 Columns: User Directory & Permission Settings */}
+          {/* Right 2 Columns: Invite Launcher + People Directory */}
           <div className="xl:col-span-2 space-y-4">
+            {inviteTarget && (
+              <div className="bg-[#f4f9ff] border border-[#b5d5ef] rounded-[9px] p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3 flex-wrap mb-2">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#2366a4]">
+                      Ready to Send Invitation
+                    </div>
+                    <h4 className="text-[15px] font-bold text-[#14253d] m-0">
+                      Invite {inviteTarget.name} ({inviteTarget.email})
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInviteTarget(null)}
+                    className="text-[#6c7e90] hover:text-[#14253d] bg-transparent border-0 text-[14px] font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <p className="text-[12px] text-[#334a64] mb-3 leading-relaxed">
+                  Their account is now authorized in the workspace server. Send them the
+                  invitation email or share the workspace sign-in link directly:
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`mailto:${encodeURIComponent(
+                      inviteTarget.email
+                    )}?subject=${encodeURIComponent(
+                      "Invitation: Nicholas O'Dwyer MIDP/TIDP Cloud Workspace"
+                    )}&body=${encodeURIComponent(buildInviteText(inviteTarget))}`}
+                    className="bg-[#2366a4] hover:bg-[#194f82] text-white border border-[#2366a4] rounded-[6px] px-3.5 py-2 text-[12px] font-bold inline-flex items-center gap-1.5 no-underline transition-colors"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Send Invite Email</span>
+                    <ExternalLink className="w-3 h-3 opacity-80" />
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyInvite('message')}
+                    className="bg-white hover:bg-[#edf6ff] text-[#14253d] border border-[#cbd6e4] rounded-[6px] px-3 py-2 text-[12px] font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    {copiedType === 'message' ? (
+                      <Check className="w-3.5 h-3.5 text-[#197a54]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-[#2366a4]" />
+                    )}
+                    <span>
+                      {copiedType === 'message' ? 'Invite Copied!' : 'Copy Invite Message'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyInvite('link')}
+                    className="bg-white hover:bg-[#edf6ff] text-[#14253d] border border-[#cbd6e4] rounded-[6px] px-3 py-2 text-[12px] font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    {copiedType === 'link' ? (
+                      <Check className="w-3.5 h-3.5 text-[#197a54]" />
+                    ) : (
+                      <Link2 className="w-3.5 h-3.5 text-[#2366a4]" />
+                    )}
+                    <span>{copiedType === 'link' ? 'Link Copied!' : 'Copy App URL'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="bg-[#fbfcfe] border border-[#e4ecf5] rounded-[9px] p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
                 <div>
                   <h3 className="text-[15px] font-bold text-[#14253d] m-0 flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-[#2366a4]" />
-                    <span>Workspace Users &amp; Permission Settings</span>
+                    <span>Users &amp; Assigned Projects</span>
                   </h3>
                   <p className="text-[12px] text-[#6c7e90] mt-0.5 m-0">
-                    Adjust roles, toggle granular permissions, switch active user session, or remove access.
+                    Overview of all workspace users, their assigned projects, and default
+                    permissions. Toggle project access directly below or use{' '}
+                    <strong>Project Permissions</strong> for project-specific role overrides.
                   </p>
                 </div>
 
                 <span className="text-[11px] font-bold bg-white border border-[#d9e2ed] px-2.5 py-1 rounded text-[#344a64]">
-                  {users.length} total users · {adminCount} admin{adminCount !== 1 ? 's' : ''}
+                  {users.length} total · {adminCount} admin{adminCount !== 1 ? 's' : ''} ·{' '}
+                  {allProjects.length} project{allProjects.length !== 1 ? 's' : ''}
                 </span>
+              </div>
+
+              {/* Users & Assigned Projects Summary Table */}
+              <div className="mb-5 bg-white border border-[#dce6f2] rounded-[8px] overflow-x-auto">
+                <table className="w-full border-collapse text-left text-[12px]">
+                  <thead className="bg-[#f4f7fb] text-[#344a64] font-bold border-b border-[#dce6f2]">
+                    <tr>
+                      <th className="py-2.5 px-3 whitespace-nowrap">User</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Role</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Team</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">
+                        Assigned Projects ({allProjects.length})
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#edf2f7]">
+                    {users.map((u) => {
+                      const assigned = allProjects.filter((p) => {
+                        if (u.role === 'Administrator') return true;
+                        const override = lookupProjectMemberOverride(
+                          p.memberPermissions,
+                          u.email,
+                          u.id,
+                          u.uid
+                        );
+                        if (override) return override.enabled;
+                        if (!p.memberEmails || p.memberEmails.length === 0) return true;
+                        return p.memberEmails.includes(u.email.toLowerCase());
+                      });
+
+                      return (
+                        <tr key={`summary-${u.id}`} className="hover:bg-[#f8fbff]">
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="font-bold text-[#14253d]">{u.name}</div>
+                            <div className="font-mono text-[11px] text-[#6c7e90]">
+                              {u.email}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                            <span
+                              className={`inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-[4px] border ${
+                                u.role === 'Administrator'
+                                  ? 'bg-[#14253d] text-white border-[#14253d]'
+                                  : u.role === 'Project Manager'
+                                  ? 'bg-[#eefaf4] text-[#197a54] border-[#bde6cf]'
+                                  : u.role === 'Contributor'
+                                  ? 'bg-[#edf6ff] text-[#1c5580] border-[#bdd7ee]'
+                                  : 'bg-[#f8fafc] text-[#475e77] border-[#dce6f2]'
+                              }`}
+                            >
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 align-top text-[#475e77] whitespace-nowrap">
+                            {u.team || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 align-top">
+                            {assigned.length === 0 ? (
+                              <span className="text-[11px] text-[#a53e46] font-medium">
+                                No projects assigned
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {assigned.map((proj) => (
+                                  <span
+                                    key={`${u.id}-${proj.id}`}
+                                    title={proj.name}
+                                    className="inline-flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-[4px] bg-[#edf6ff] text-[#1e3a5f] border border-[#c5ddf5]"
+                                  >
+                                    {proj.code}
+                                  </span>
+                                ))}
+                                <span className="text-[11px] text-[#6c7e90] font-medium ml-1">
+                                  ({assigned.length}/{allProjects.length})
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
 
               <div className="space-y-3">
@@ -769,6 +1586,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   const hasCustomPerms = PERMISSION_LABELS.some(
                     (p) => u.permissions[p.key] !== roleDefaults[p.key]
                   );
+                  const isWorkspaceAdmin = u.role === 'Administrator';
+                  const assignedProjectsCount = allProjects.filter((p) => {
+                    if (isWorkspaceAdmin) return true;
+                    const override = lookupProjectMemberOverride(
+                      p.memberPermissions,
+                      u.email,
+                      u.id,
+                      u.uid
+                    );
+                    if (override) return override.enabled;
+                    if (!p.memberEmails || p.memberEmails.length === 0) return true;
+                    return p.memberEmails.includes(u.email.toLowerCase());
+                  }).length;
 
                   return (
                     <div
@@ -779,7 +1609,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           : 'border-[#dce6f2] hover:border-[#b5d5ef]'
                       }`}
                     >
-                      {/* User Header Row */}
                       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#edf2f7]">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-9 h-9 rounded-full bg-[#14253d] text-white text-[12px] font-bold flex items-center justify-center shrink-0">
@@ -792,7 +1621,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               </span>
                               {isCurrentActive && (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#eefaf4] text-[#197a54] border border-[#bde6cf]">
-                                  Active Session
+                                  You (Signed In)
+                                </span>
+                              )}
+                              {!isCurrentActive && (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    u.uid
+                                      ? 'bg-[#edf6ff] text-[#2366a4] border-[#bdd7ee]'
+                                      : 'bg-[#fff8e7] text-[#855400] border-[#f2dca6]'
+                                  }`}
+                                >
+                                  {u.uid ? 'Active Member' : 'Pending Sign-In'}
                                 </span>
                               )}
                               {hasCustomPerms && (
@@ -809,39 +1649,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                   <span>{u.team}</span>
                                 </>
                               )}
+                              <span>·</span>
+                              <span className="font-semibold text-[#344a64]">
+                                {assignedProjectsCount}/{allProjects.length} projects
+                              </span>
                             </div>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2 flex-wrap">
+                          {!isCurrentActive && (
+                            <button
+                              type="button"
+                              onClick={() => handlePrepareInviteForExistingUser(u)}
+                              className="h-[32px] px-2.5 bg-[#edf6ff] hover:bg-[#dceefa] text-[#2366a4] border border-[#b5d5ef] rounded-[5px] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 transition-colors"
+                              title={`Prepare or resend workspace invitation to ${u.email}`}
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                              <span>{u.uid ? 'Share Link' : 'Send Invite'}</span>
+                            </button>
+                          )}
+
                           <select
                             value={u.role}
                             disabled={isLastAdmin}
                             title={
                               isLastAdmin
                                 ? 'Cannot demote the only remaining Administrator'
-                                : 'Change user role preset'
+                                : 'Change workspace role preset'
                             }
-                            onChange={(e) =>
-                              onUpdateUserRole(u.id, e.target.value as UserRole)
-                            }
+                            onChange={(e) => {
+                              const nextLegacy = e.target.value as UserRole;
+                              onUpdateUserRole(
+                                u.id,
+                                nextLegacy,
+                                legacyToDefaultEnterpriseRole(nextLegacy)
+                              );
+                            }}
                             className="h-[32px] border border-[#cbd6e4] rounded-[5px] px-2 text-[12px] font-bold bg-white text-[#14253d] focus:outline-none focus:ring-1 focus:ring-[#237dca] disabled:opacity-65 cursor-pointer"
                           >
                             <option value="Administrator">Administrator</option>
+                            <option value="Project Manager">Project Manager</option>
                             <option value="Contributor">Contributor</option>
                             <option value="Viewer">Viewer</option>
                           </select>
-
-                          {!isCurrentActive && (
-                            <button
-                              type="button"
-                              onClick={() => onSelectActiveUser(u.id)}
-                              className="h-[32px] px-2.5 bg-[#edf6ff] hover:bg-[#dceefa] text-[#205a87] border border-[#b5d5ef] rounded-[5px] text-[11px] font-bold cursor-pointer transition-colors"
-                              title={`Switch active session to ${u.name}`}
-                            >
-                              Switch To User
-                            </button>
-                          )}
 
                           {hasCustomPerms && (
                             <button
@@ -874,54 +1725,127 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Granular Permissions Toggles Grid */}
-                      <div className="pt-3">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#6c7e90] mb-2">
-                          Permission Settings
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                          {PERMISSION_LABELS.map((perm) => {
-                            const lockedAdminOnly = perm.adminOnly && u.role !== 'Administrator';
-                            const lockedSelfSettings =
-                              perm.key === 'canManageSettings' && isCurrentActive && u.role === 'Administrator';
-                            const disabled = lockedAdminOnly || lockedSelfSettings;
-                            const checked = u.permissions[perm.key];
+                      <div className="pt-3 space-y-3">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6c7e90]">
+                              Assigned Projects ({assignedProjectsCount} of {allProjects.length})
+                            </span>
+                            {isWorkspaceAdmin && (
+                              <span className="text-[10px] text-[#6c7e90] font-medium">
+                                Administrators retain access to all projects
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {allProjects.map((proj) => {
+                              const override = lookupProjectMemberOverride(
+                                proj.memberPermissions,
+                                u.email,
+                                u.id,
+                                u.uid
+                              );
+                              const isAssigned = isWorkspaceAdmin
+                                ? true
+                                : override
+                                ? override.enabled
+                                : !proj.memberEmails ||
+                                  proj.memberEmails.length === 0 ||
+                                  proj.memberEmails.includes(u.email.toLowerCase());
+                              const locked = isWorkspaceAdmin || isCurrentActive;
 
-                            return (
-                              <label
-                                key={perm.key}
-                                title={
-                                  lockedAdminOnly
-                                    ? 'Only Administrator users can create new projects'
-                                    : lockedSelfSettings
-                                    ? 'Cannot revoke Settings access from the active Admin session'
-                                    : perm.hint
-                                }
-                                className={`flex items-center gap-2 p-2 rounded-[6px] border text-[12px] transition-colors select-none ${
-                                  checked
-                                    ? 'bg-[#f4f9ff] border-[#c5ddf5] text-[#14253d]'
-                                    : 'bg-[#f9fbfd] border-[#e6edf5] text-[#6c7e90]'
-                                } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-[#9ec4ea]'}`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  disabled={disabled}
-                                  onChange={() =>
-                                    onUpdateUserPermissions(u.id, {
-                                      ...u.permissions,
-                                      [perm.key]: !checked,
-                                    })
-                                  }
-                                  className="accent-[#2366a4] cursor-pointer shrink-0"
-                                />
-                                <span className="font-semibold truncate flex items-center gap-1">
-                                  {perm.label}
-                                  {lockedAdminOnly && <Lock className="w-3 h-3 text-[#8e9aa8] shrink-0" />}
-                                </span>
-                              </label>
-                            );
-                          })}
+                              return (
+                                <label
+                                  key={`${u.id}-proj-${proj.id}`}
+                                  className={`flex items-center justify-between gap-2 p-2 rounded-[6px] border text-[12px] transition-colors select-none ${
+                                    isAssigned
+                                      ? 'bg-[#eefaf4] border-[#bde6cf] text-[#14253d]'
+                                      : 'bg-[#f9fbfd] border-[#e6edf5] text-[#6c7e90]'
+                                  } ${
+                                    locked
+                                      ? 'opacity-80 cursor-not-allowed'
+                                      : 'cursor-pointer hover:border-[#7fc39f]'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={isAssigned}
+                                      disabled={locked}
+                                      onChange={() =>
+                                        onUpdateProjectMemberAccess(proj, u, {
+                                          enabled: !isAssigned,
+                                          role: override?.role || u.role,
+                                          permissions:
+                                            override?.permissions || u.permissions,
+                                        })
+                                      }
+                                      className="accent-[#197a54] cursor-pointer shrink-0"
+                                    />
+                                    <span className="font-mono font-bold text-[#1e3a5f] text-[11px] shrink-0">
+                                      {proj.code}
+                                    </span>
+                                    <span className="truncate">{proj.name}</span>
+                                  </span>
+                                  {locked && (
+                                    <Lock className="w-3 h-3 text-[#8e9aa8] shrink-0" />
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#6c7e90] mb-2">
+                            Workspace Default Permissions
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                            {PERMISSION_LABELS.map((perm) => {
+                              const lockedAdminOnly =
+                                perm.adminOnly && u.role !== 'Administrator';
+                              const lockedSelfSettings =
+                                perm.key === 'canManageSettings' &&
+                                isCurrentActive &&
+                                u.role === 'Administrator';
+                              const disabled = lockedAdminOnly || lockedSelfSettings;
+                              const checked = u.permissions[perm.key];
+
+                              return (
+                                <label
+                                  key={perm.key}
+                                  className={`flex items-center gap-2 p-2 rounded-[6px] border text-[12px] transition-colors select-none ${
+                                    checked
+                                      ? 'bg-[#f4f9ff] border-[#c5ddf5] text-[#14253d]'
+                                      : 'bg-[#f9fbfd] border-[#e6edf5] text-[#6c7e90]'
+                                  } ${
+                                    disabled
+                                      ? 'opacity-60 cursor-not-allowed'
+                                      : 'cursor-pointer hover:border-[#9ec4ea]'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled={disabled}
+                                    onChange={() =>
+                                      onUpdateUserPermissions(u.id, {
+                                        ...u.permissions,
+                                        [perm.key]: !checked,
+                                      })
+                                    }
+                                    className="accent-[#2366a4] cursor-pointer shrink-0"
+                                  />
+                                  <span className="font-semibold truncate flex items-center gap-1">
+                                    {perm.label}
+                                    {lockedAdminOnly && (
+                                      <Lock className="w-3 h-3 text-[#8e9aa8] shrink-0" />
+                                    )}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -931,6 +1855,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB 4: CDE INTEGRATIONS (PROJECTWISE WSG) */}
+      {settingsSubTab === 'projectwise' && (
+        <CdeIntegrationsSettings
+          project={project}
+          cdeConfig={cdeConfig}
+          pwEnvironments={pwEnvironments}
+          pwAttributeMappings={pwAttributeMappings}
+          pwFolders={pwFolders}
+          actorUid={actorUid || activeUser.uid || activeUser.id}
+          actorEmail={activeUser.email}
+          userRole={activeUser.role}
+          canManage={isAdmin || canManageProject}
+          onNotify={(msg, tone) => {
+            if (onNotify) onNotify(msg, tone);
+          }}
+        />
+      )}
+
+      {/* SUB-TAB 4b: SYNCHRONISATION HISTORY & CDE AUDIT TRAIL */}
+      {settingsSubTab === 'cde_history' && (
+        <div className="border-t border-[#d9e2ed] rounded-[8px] overflow-hidden">
+          <CdeSyncHistoryView
+            project={project}
+            cdeConfig={cdeConfig}
+            syncHistory={pwSyncHistory}
+            auditLogs={pwAuditLogs}
+            schedulerStatus={schedulerStatus}
+            canManage={isAdmin || canManageProject}
+            onRefreshScheduler={onRefreshScheduler || (() => undefined)}
+            onFlushScheduled={onFlushScheduled || (() => undefined)}
+          />
+        </div>
+      )}
+
+      {/* SUB-TAB 5: SERVER SETTINGS (Admin Only) */}
+      {isAdmin && settingsSubTab === 'server' && (
+        <ServerSettingsPanel
+          serverSettings={serverSettings}
+          allProjects={allProjects}
+          users={users}
+          activeEnvironment={activeEnvironment}
+          onSwitchEnvironment={onSwitchEnvironment}
+          onSeedTestingDemo={onSeedTestingDemo}
+          onResetTestingDemo={onResetTestingDemo}
+          onSaveServerSettings={onSaveServerSettings}
+        />
+      )}
+
+      {/* SUB-TAB 6: CLOUD BACKUP SETTINGS */}
+      {settingsSubTab === 'backup' && (
+        <LocalBackupSettingsPanel
+          project={project}
+          allProjects={allProjects}
+          backupSettings={backupSettings}
+          snapshots={localSnapshots}
+          onSaveBackupSettings={onSaveBackupSettings}
+          onCreateSnapshot={onCreateLocalSnapshot}
+          onDeleteSnapshot={onDeleteLocalSnapshot}
+          onClearSnapshots={onClearLocalSnapshots}
+          onRestoreBackupProjects={onRestoreBackupProjects}
+        />
       )}
     </div>
   );
