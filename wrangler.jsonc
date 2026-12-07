@@ -1,0 +1,29 @@
+
+{
+  "name": "information-management-app",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "information-management-db",
+      "database_id": "INSERT-DATABASE-ID-HERE"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "STORAGE",
+      "bucket_name": "information-management-files"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
