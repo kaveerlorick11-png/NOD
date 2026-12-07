@@ -1,1 +1,1 @@
-TEST OF Information Delivery Plan 
+Information Delivery Plan 
