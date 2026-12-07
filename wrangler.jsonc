@@ -14,7 +14,7 @@
     {
       "binding": "DB",
       "database_name": "information-management-db",
-      "database_id": "INSERT-DATABASE-ID-HERE"
+      "database_id": "db6d4de6-feb5-4808-b7e5-0e710ff5de99"
     }
   ],
   "r2_buckets": [
