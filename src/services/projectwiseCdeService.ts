@@ -880,7 +880,7 @@ export async function getCdeSchedulerStatusApi(projectId: string) {
   return apiRequestJson<{
     ok: boolean;
     scheduled: boolean;
-    frequency: string;
+    frequency: CdeSyncFrequency;
     lastRunAt: string;
     nextRunAt: string;
     lastStatus: string;

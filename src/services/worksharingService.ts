@@ -488,7 +488,7 @@ export function subscribeToWorkspaceMembers(
       );
       if (!cancelled) onData(res.members || []);
     } catch (err) {
-      onError?.(err);
+      if (typeof onError === 'function') onError(err);
     }
   };
   void load();
@@ -575,7 +575,7 @@ export function subscribeToProjects(
         onData(list);
       }
     } catch (err) {
-      onError?.(err);
+      if (typeof onError === 'function') onError(err);
     }
   };
   void load();
@@ -607,7 +607,7 @@ export function subscribeToProjectDeliverables(
       );
       if (!cancelled) onData(res.deliverables || []);
     } catch (err) {
-      onError?.(err);
+      if (typeof onError === 'function') onError(err);
     }
   };
 
@@ -669,7 +669,7 @@ export function subscribeToProjectAuditLogs(
       );
       if (!cancelled) onData(res.logs || []);
     } catch (err) {
-      onError?.(err);
+      if (typeof onError === 'function') onError(err);
     }
   };
   void load();

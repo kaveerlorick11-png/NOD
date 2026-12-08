@@ -10,6 +10,7 @@ import {
 import {
   AuditLogEntry,
   CdeIntegrationConfig,
+  CdeSyncFrequency,
   Deliverable,
   EnterpriseRole,
   FIELDS,
@@ -342,7 +343,7 @@ export default function App() {
   useEffect(() => {
     if (sessionStatus !== 'ready' || !sessionUser || !userEmail) return;
 
-    const unsubMembers = subscribeToWorkspaceMembers(userEmail, isAdmin, (members) => {
+    const unsubMembers = subscribeToWorkspaceMembers((members) => {
       setUsers(members);
       const me = members.find((m) => m.email === userEmail);
       if (me) {
@@ -354,7 +355,7 @@ export default function App() {
       setUserPrefs(prefs);
     });
 
-    const unsubProjects = subscribeToProjects(userEmail, (list) => {
+    const unsubProjects = subscribeToProjects(userEmail, isAdmin, (list) => {
       setRawProjects(list);
       setProjectsLoaded(true);
     });
@@ -640,7 +641,7 @@ export default function App() {
             ...prev,
             [targetProj.id]: {
               scheduled: res.scheduled,
-              frequency: res.frequency,
+              frequency: (res.frequency as CdeSyncFrequency) || 'manual',
               lastRunAt: res.lastRunAt,
               nextRunAt: res.nextRunAt,
               lastStatus: res.lastStatus,
