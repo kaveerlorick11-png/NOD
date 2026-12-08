@@ -3,7 +3,7 @@
   "account_id": "33c433b28761923b690a857729c826b5",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-07",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "keep_vars": true,
   "vars": {
