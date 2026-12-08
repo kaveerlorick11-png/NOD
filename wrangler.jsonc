@@ -1,6 +1,6 @@
-
 {
   "name": "information-management-app",
+  "account_id": "33c433b28761923b690a857729c826b5",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-07",
   "workers_dev": false,
@@ -14,7 +14,8 @@
     {
       "binding": "DB",
       "database_name": "information-management-db",
-      "database_id": "db6d4de6-feb5-4808-b7e5-0e710ff5de99"
+      "database_id": "db6d4de6-feb5-4808-b7e5-0e710ff5de99",
+      "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [

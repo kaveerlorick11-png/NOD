@@ -9,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "d1:migrate": "wrangler d1 migrations apply information-management-db --remote --config wrangler.jsonc",
+    "deploy:cf": "wrangler deploy --config wrangler.jsonc"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

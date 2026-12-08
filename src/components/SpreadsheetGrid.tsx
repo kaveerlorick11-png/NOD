@@ -155,6 +155,8 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                 {/* Data columns */}
                 {FIELDS.map(([key, label, , kind]) => {
                   const isNaming = NAMING_KEYS.includes(key as NamingKey);
+                  const isManualNumber = key === 'number';
+                  const isNamingDropdown = isNaming && !isManualNumber;
                   const isDocNo = key === 'documentNumber';
                   const val = r[key] ?? '';
 
@@ -165,7 +167,7 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                         isNaming ? 'bg-[#f5faff]' : ''
                       }`}
                     >
-                      {isNaming ? (
+                      {isNamingDropdown ? (
                         <select
                           value={val}
                           aria-label={label}
@@ -305,10 +307,13 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                           type={kind === 'date' ? 'date' : 'text'}
                           value={val}
                           aria-label={label}
+                          placeholder={isManualNumber ? 'e.g. 00001' : undefined}
                           readOnly={isDocNo || !canEdit}
                           title={
                             isDocNo
-                              ? 'Automatically generated from the nine dropdowns'
+                              ? 'Automatically generated from the naming containers'
+                              : isManualNumber && canEdit
+                              ? 'Enter number manually (e.g. 00001)'
                               : !canEdit
                               ? 'You do not have permission to edit deliverables'
                               : undefined
@@ -319,14 +324,25 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                           onChange={(e) =>
                             canEdit && onUpdateCell(r._id, key, e.target.value, false)
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !isDocNo && canEdit) {
+                              e.currentTarget.blur();
+                            }
+                          }}
                           onBlur={(e) =>
                             !isDocNo &&
                             canEdit &&
-                            commitInputBlur(r._id, key, e.target.value)
+                            commitInputBlur(
+                              r._id,
+                              key,
+                              isManualNumber ? e.target.value.trim() : e.target.value
+                            )
                           }
                           className={`w-full h-[37px] block border border-transparent bg-transparent outline-none rounded-none px-2 py-1 text-[#263449] focus:bg-[#eef6ff] focus:border-[#237dca] focus:ring-1 focus:ring-[#237dca] ${
                             isDocNo
                               ? 'font-bold text-[#135681] font-mono cursor-default bg-[#f5faff]'
+                              : isManualNumber
+                              ? `font-medium font-mono ${!canEdit ? 'cursor-default opacity-80' : ''}`
                               : !canEdit
                               ? 'cursor-default opacity-80'
                               : ''
