@@ -580,12 +580,24 @@ export const NAMING_HINTS: string[] = [
 
 export const DEFAULT_CODES: Record<NamingKey, string[]> = {
   project: [],
-  phase: ['0000', '0001', '0002', 'A', 'B'],
-  element: ['XX', 'X'],
-  spatial: ['ZZ', 'XX', 'X'],
-  level: ['000', '00', 'ZZ', '01', '02'],
-  informationType: ['DR', 'M3', 'RP', 'SP', 'SH', 'SC', 'XX'],
+  phase: ['ZZ', 'XX'],
+  element: ['ZZ', 'XX'],
+  spatial: ['ZZ', 'XX'],
+  level: ['ZZ', 'XX'],
+  informationType: [
+    'AF', 'AG', 'AD', 'AS', 'BQ', 'CA', 'CE', 'CR', 'CM', 'CC', 'CO',
+    'DB', 'DR', 'DT', 'EM', 'FF', 'FN', 'GD', 'HS', 'IM', 'IE', 'IV',
+    'IS', 'LT', 'M2', 'M3', 'MI', 'MO', 'MR', 'MS', 'OM', 'PC', 'PH',
+    'TS', 'PP', 'VR', 'PR', 'PO', 'QA', 'QC', 'QE', 'RG', 'RP', 'RI',
+    'RD', 'SA', 'SH', 'SW', 'SK', 'SN', 'SP', 'SR', 'SU', 'TE', 'VS',
+  ],
   originator: ['NOD'],
-  projectRole: ['CE', 'AR', 'ST', 'ME', 'EL', 'LA', 'IM'],
-  number: Array.from({ length: 100 }, (_, i) => String(i + 1).padStart(5, '0')),
+  projectRole: [
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'L', 'M',
+    'O', 'P', 'Q', 'R', 'S', 'T', 'W', 'X', 'Y', 'Z',
+  ],
+  number: [
+    '00001', '01001', '02001', '03001', '04001', '05001', '06001',
+    '07001', '08001', '09001', '10001', '11001', '12001',
+  ],
 };

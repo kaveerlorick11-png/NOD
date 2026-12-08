@@ -24,6 +24,7 @@ import {
   EnterpriseRole,
   LocalBackupSettings,
   LocalBackupSnapshot,
+  NamingKey,
   Project,
   ProjectMemberAccess,
   ProjectWiseConfig,
@@ -38,7 +39,17 @@ import {
   WorkspaceServerSettings,
   WorkspaceUser,
 } from '../types';
-import { defaultPermissionsForRole, exportToCSV } from '../utils/helpers';
+import { defaultPermissionsForRole, exportToCSV, uniqueCodes } from '../utils/helpers';
+import {
+  CORK_DOCKLANDS_SPEC,
+  CORK_DOCKLANDS_STANDARD_NAME,
+  INFORMATION_STANDARD_OPTIONS,
+  NATIONAL_ANNEX_SPEC,
+  NATIONAL_ANNEX_STANDARD_NAME,
+  getStandardDefaultCodeLists,
+  isCorkDocklandsStandard,
+  isNationalAnnexStandard,
+} from '../utils/informationStandards';
 import { lookupProjectMemberOverride } from '../services/worksharingService';
 import {
   LocalBackupSettingsPanel,
@@ -107,6 +118,11 @@ interface SettingsViewProps {
     config: ProjectWiseConfig
   ) => void | Promise<void>;
   onOpenManageCodes: (projectId: string) => void;
+  onApplyStandardCodeLists?: (
+    projectId: string,
+    projectCode: string,
+    codeLists: Record<NamingKey, string[]>
+  ) => Promise<void> | void;
   onOpenNewProject: () => void;
   onDeleteProject?: (project: Project) => void;
   onClearDeliverables?: (project: Project) => void;
@@ -217,6 +233,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateProjectMeta,
   onUpdateProjectWiseConfig,
   onOpenManageCodes,
+  onApplyStandardCodeLists,
   onOpenNewProject,
   onDeleteProject,
   onClearDeliverables,
@@ -265,6 +282,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     project.standard || 'ISO 19650-2:2018 (National Annex)'
   );
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [applyingStandardCodes, setApplyingStandardCodes] = useState(false);
+  const [appliedStandardFeedback, setAppliedStandardFeedback] = useState('');
 
   // Sync local form state when selected project changes
   useEffect(() => {
@@ -273,6 +292,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setClientName(project.clientName || 'Transport & Infrastructure Authority');
     setInfoManager(project.informationManager || 'NOD Digital Information Delivery Lead');
     setStandard(project.standard || 'ISO 19650-2:2018 (National Annex)');
+    setAppliedStandardFeedback('');
   }, [
     project.id,
     project.name,
@@ -317,19 +337,100 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   }, [allProjects.length]);
 
+  const buildMergedStandardCodeLists = (
+    targetStandard: string,
+    targetCode: string
+  ): Record<NamingKey, string[]> => {
+    const defaults = getStandardDefaultCodeLists(targetStandard, targetCode);
+    const existingRows = project.rows || [];
+    return {
+      project: uniqueCodes([
+        targetCode,
+        ...defaults.project,
+        ...existingRows.map((r) => r.project),
+      ]),
+      phase: uniqueCodes([...defaults.phase, ...existingRows.map((r) => r.phase)]),
+      element: uniqueCodes([...defaults.element, ...existingRows.map((r) => r.element)]),
+      spatial: uniqueCodes([...defaults.spatial, ...existingRows.map((r) => r.spatial)]),
+      level: uniqueCodes([...defaults.level, ...existingRows.map((r) => r.level)]),
+      informationType: uniqueCodes([
+        ...defaults.informationType,
+        ...existingRows.map((r) => r.informationType),
+      ]),
+      originator: uniqueCodes([...defaults.originator, ...existingRows.map((r) => r.originator)]),
+      projectRole: uniqueCodes([
+        ...defaults.projectRole,
+        ...existingRows.map((r) => r.projectRole),
+      ]),
+      number: uniqueCodes([...defaults.number, ...existingRows.map((r) => r.number)]),
+    };
+  };
+
   const handleSaveMeta = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !code.trim()) return;
+    const cleanCode = code.trim().toUpperCase();
+    const cleanStandard = standard.trim();
+    const prevStandard = (project.standard || NATIONAL_ANNEX_STANDARD_NAME).trim();
+    const standardChanged = cleanStandard !== prevStandard;
+    const supportsPresetCodes =
+      isCorkDocklandsStandard(cleanStandard) || isNationalAnnexStandard(cleanStandard);
+
     await onUpdateProjectMeta(
       project,
       name.trim(),
-      code.trim().toUpperCase(),
+      cleanCode,
       clientName.trim(),
       infoManager.trim(),
-      standard.trim()
+      cleanStandard
     );
+    if (standardChanged && supportsPresetCodes && onApplyStandardCodeLists) {
+      await onApplyStandardCodeLists(
+        project.id,
+        cleanCode,
+        buildMergedStandardCodeLists(cleanStandard, cleanCode)
+      );
+      setAppliedStandardFeedback(
+        isCorkDocklandsStandard(cleanStandard)
+          ? 'Applied Cork Docklands code lists.'
+          : 'Applied ISO 19650-2:2018 (National Annex) code lists.'
+      );
+      setTimeout(() => setAppliedStandardFeedback(''), 3500);
+    }
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2500);
+  };
+
+  const handleApplyActiveStandard = async (targetStandard: string) => {
+    if (!onApplyStandardCodeLists || applyingStandardCodes) return;
+    setApplyingStandardCodes(true);
+    try {
+      const cleanCode = (code.trim() || project.code).toUpperCase();
+      setStandard(targetStandard);
+      if ((project.standard || NATIONAL_ANNEX_STANDARD_NAME).trim() !== targetStandard) {
+        await onUpdateProjectMeta(
+          project,
+          name.trim() || project.name,
+          cleanCode,
+          clientName.trim(),
+          infoManager.trim(),
+          targetStandard
+        );
+      }
+      await onApplyStandardCodeLists(
+        project.id,
+        cleanCode,
+        buildMergedStandardCodeLists(targetStandard, cleanCode)
+      );
+      setAppliedStandardFeedback(
+        isCorkDocklandsStandard(targetStandard)
+          ? 'Cork Docklands Information Standard & code lists applied to this project.'
+          : 'ISO 19650-2:2018 (National Annex) code lists applied to this project.'
+      );
+      setTimeout(() => setAppliedStandardFeedback(''), 4000);
+    } finally {
+      setApplyingStandardCodes(false);
+    }
   };
 
   const handleNewRoleChange = (role: UserRole) => {
@@ -767,14 +868,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onChange={(e) => setStandard(e.target.value)}
                       className="h-[38px] border border-[#cbd6e4] rounded-[5px] px-2.5 text-[13px] bg-white text-[#263449] focus:outline-none focus:ring-1 focus:ring-[#237dca]"
                     >
-                      <option value="ISO 19650-2:2018 (National Annex)">
-                        ISO 19650-2:2018 (National Annex)
-                      </option>
-                      <option value="BS 1192:2007+A2:2016">BS 1192:2007+A2:2016</option>
-                      <option value="ISO 19650 International / US Annex">
-                        ISO 19650 International / US Annex
-                      </option>
+                      {INFORMATION_STANDARD_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                      {standard && !INFORMATION_STANDARD_OPTIONS.includes(standard) && (
+                        <option value={standard}>{standard}</option>
+                      )}
                     </select>
+                    {isCorkDocklandsStandard(standard) ? (
+                      <span className="text-[10px] text-[#1c5580] font-medium">
+                        Cork Docklands ISO 19650 naming containers, Stage 00–06 / Series 000–900,
+                        P1–P10 Purpose, S/A/B/C/D Acceptance &amp; integer revisions.
+                      </span>
+                    ) : isNationalAnnexStandard(standard) ? (
+                      <span className="text-[10px] text-[#1c5580] font-medium">
+                        ISO 19650-2:2018 National Annex: ZZ/XX Functional &amp; Spatial, 55 Form
+                        codes, 20 Discipline codes (A–Z), Stage 00–12, S0–S5 / A1–A5 Status &amp;
+                        P01.01/P01/C01 revisions.
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-col gap-1.5">
@@ -819,21 +933,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="bg-[#fbfcfe] border border-[#e4ecf5] rounded-[9px] p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
               <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div>
-                  <h3 className="text-[15px] font-bold text-[#14253d] m-0">
-                    Document Naming Standard &amp; Code Lists
-                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-[15px] font-bold text-[#14253d] m-0">
+                      Document Naming Standard &amp; Code Lists
+                    </h3>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        isCorkDocklandsStandard(project.standard || standard)
+                          ? 'bg-[#eefaf4] text-[#197a54] border-[#bde6cf]'
+                          : 'bg-[#edf6ff] text-[#1c5580] border-[#bdd7ee]'
+                      }`}
+                    >
+                      {project.standard || standard}
+                    </span>
+                  </div>
                   <p className="text-[12px] text-[#6c7e90] mt-0.5 m-0">
                     Manage the 9 approved naming containers for {project.code}.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenManageCodes(project.id)}
-                  className="bg-[#edf6ff] border border-[#b5d5ef] text-[#205a87] hover:bg-[#dceefa] rounded-[6px] px-3.5 py-2 text-[12px] font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-                >
-                  <span>⚙</span> Manage Dropdown Code Lists
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {onApplyStandardCodeLists && isCorkDocklandsStandard(standard) && (
+                    <button
+                      type="button"
+                      disabled={applyingStandardCodes}
+                      onClick={() => void handleApplyActiveStandard(CORK_DOCKLANDS_STANDARD_NAME)}
+                      className="bg-[#2366a4] hover:enabled:bg-[#194f82] disabled:opacity-60 text-white border border-[#2366a4] rounded-[6px] px-3 py-2 text-[12px] font-bold transition-colors cursor-pointer"
+                    >
+                      {applyingStandardCodes ? 'Applying...' : 'Apply Cork Docklands Code List'}
+                    </button>
+                  )}
+                  {onApplyStandardCodeLists && isNationalAnnexStandard(standard) && (
+                    <button
+                      type="button"
+                      disabled={applyingStandardCodes}
+                      onClick={() => void handleApplyActiveStandard(NATIONAL_ANNEX_STANDARD_NAME)}
+                      className="bg-[#2366a4] hover:enabled:bg-[#194f82] disabled:opacity-60 text-white border border-[#2366a4] rounded-[6px] px-3 py-2 text-[12px] font-bold transition-colors cursor-pointer"
+                    >
+                      {applyingStandardCodes ? 'Applying...' : 'Apply National Annex Code List'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenManageCodes(project.id)}
+                    className="bg-[#edf6ff] border border-[#b5d5ef] text-[#205a87] hover:bg-[#dceefa] rounded-[6px] px-3.5 py-2 text-[12px] font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span>⚙</span> Manage Dropdown Code Lists
+                  </button>
+                </div>
               </div>
+
+              {appliedStandardFeedback && (
+                <div className="mt-2 px-3 py-2 rounded-[6px] bg-[#eefaf4] border border-[#bde6cf] text-[#197a54] text-[12px] font-semibold">
+                  ✓ {appliedStandardFeedback}
+                </div>
+              )}
 
               <div className="bg-white border border-[#dce6f2] rounded-[7px] p-3 text-[12px] mt-3 space-y-2">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[#334a64]">
@@ -841,14 +994,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <span className="text-[#788899] block text-[10px] uppercase font-bold">
                       1. Project
                     </span>
-                    <span className="font-mono font-bold text-[#14253d]">{project.code}</span>
+                    <span className="font-mono font-bold text-[#14253d]">
+                      {project.codeLists?.project?.length
+                        ? project.codeLists.project.join(', ')
+                        : project.code}
+                    </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
                     <span className="text-[#788899] block text-[10px] uppercase font-bold">
                       2. Phase
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.phase?.length || 5} codes
+                      {project.codeLists?.phase?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -856,7 +1013,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       3. Element/System
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.element?.length || 2} codes
+                      {project.codeLists?.element?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -864,7 +1021,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       4. Spatial
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.spatial?.length || 3} codes
+                      {project.codeLists?.spatial?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -872,7 +1029,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       5. Level
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.level?.length || 5} codes
+                      {project.codeLists?.level?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -880,7 +1037,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       6. Info Type
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.informationType?.length || 7} codes
+                      {project.codeLists?.informationType?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -888,7 +1045,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       7. Originator
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.originator?.length || 1} codes
+                      {project.codeLists?.originator?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -896,7 +1053,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       8. Role
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.projectRole?.length || 7} codes
+                      {project.codeLists?.projectRole?.length || 0} codes
                     </span>
                   </div>
                   <div className="bg-[#f8fafc] p-2 rounded border border-[#edf2f7]">
@@ -904,10 +1061,206 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       9. Number
                     </span>
                     <span className="font-mono font-bold text-[#14253d]">
-                      {project.codeLists?.number?.length || 100} sequential
+                      {isCorkDocklandsStandard(standard)
+                        ? 'Manual entry (Stage 00–06 + Series)'
+                        : isNationalAnnexStandard(standard)
+                        ? 'Manual entry (Stage 00–12)'
+                        : 'Manual entry'}
                     </span>
                   </div>
                 </div>
+
+                {(isCorkDocklandsStandard(standard) ||
+                  isCorkDocklandsStandard(project.standard)) && (
+                  <details className="mt-2 bg-[#f8fbff] border border-[#dce6f2] rounded-[6px] p-3">
+                    <summary className="cursor-pointer font-bold text-[#14253d] text-[12px] select-none">
+                      Cork Docklands Standard Code &amp; Numbering Specification (CDRSOS / DARI)
+                    </summary>
+                    <div className="mt-3 space-y-3 text-[11px] text-[#334a64]">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5">
+                          <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1.5">
+                            Numbering — Stage Codes (00–06)
+                          </div>
+                          <ul className="space-y-0.5 m-0 pl-0 list-none">
+                            {CORK_DOCKLANDS_SPEC.numberingStages.map((s) => (
+                              <li key={s.code}>
+                                <span className="font-mono font-bold text-[#1c5580]">{s.code}</span>{' '}
+                                — {s.description}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5">
+                          <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1.5">
+                            Numbering — Series Grouping (000–900)
+                          </div>
+                          <ul className="space-y-0.5 m-0 pl-0 list-none">
+                            {CORK_DOCKLANDS_SPEC.numberingSeries.map((s) => (
+                              <li key={s.code}>
+                                <span className="font-mono font-bold text-[#1c5580]">{s.code}</span>{' '}
+                                — {s.description}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5">
+                          <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1.5">
+                            Standard Purpose Codes (P1–P10)
+                          </div>
+                          <ul className="space-y-0.5 m-0 pl-0 list-none">
+                            {CORK_DOCKLANDS_SPEC.purposeCodes.map((p) => (
+                              <li key={p.code} title={p.explanation}>
+                                <span className="font-mono font-bold text-[#1c5580]">{p.code}</span>{' '}
+                                — {p.description}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5 space-y-2">
+                          <div>
+                            <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1.5">
+                              Standard Acceptance Codes (S, A, B, C, D)
+                            </div>
+                            <ul className="space-y-0.5 m-0 pl-0 list-none">
+                              {CORK_DOCKLANDS_SPEC.acceptanceCodes.map((a) => (
+                                <li key={a.code} title={a.explanation}>
+                                  <span className="font-mono font-bold text-[#1c5580]">
+                                    {a.code}
+                                  </span>{' '}
+                                  — {a.description}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                          <div className="pt-2 border-t border-[#edf2f7]">
+                            <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1">
+                              Standard Revision Code Rules (0–13)
+                            </div>
+                            <p className="m-0 text-[#475e77] leading-relaxed">
+                              {CORK_DOCKLANDS_SPEC.revisionNotes}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                )}
+
+                {isNationalAnnexStandard(standard) && (
+                  <details className="mt-2 bg-[#f8fbff] border border-[#dce6f2] rounded-[6px] p-3">
+                    <summary className="cursor-pointer font-bold text-[#14253d] text-[12px] select-none">
+                      ISO 19650-2:2018 (National Annex) Standard Codes &amp; Status Specification
+                    </summary>
+                    <div className="mt-3 space-y-3 text-[11px] text-[#334a64]">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5 space-y-2">
+                          <div>
+                            <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1">
+                              Functional &amp; Spatial Breakdown
+                            </div>
+                            <ul className="space-y-0.5 m-0 pl-0 list-none">
+                              <li>
+                                <span className="font-mono font-bold text-[#1c5580]">ZZ</span> — all
+                                volumes/systems &amp; multiple spatial zones
+                              </li>
+                              <li>
+                                <span className="font-mono font-bold text-[#1c5580]">XX</span> — no
+                                volume/system or spatial zone applicable
+                              </li>
+                            </ul>
+                          </div>
+                          <div className="pt-2 border-t border-[#edf2f7]">
+                            <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1">
+                              Numbering — Stage Codes (00–12)
+                            </div>
+                            <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 m-0 pl-0 list-none">
+                              {NATIONAL_ANNEX_SPEC.numberingStages.map((s) => (
+                                <li key={s.code}>
+                                  <span className="font-mono font-bold text-[#1c5580]">
+                                    {s.code}
+                                  </span>{' '}
+                                  — {s.description}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5">
+                          <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1">
+                            Standard Discipline Codes (A–Z)
+                          </div>
+                          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 gap-y-0.5 m-0 pl-0 list-none">
+                            {NATIONAL_ANNEX_SPEC.containers.discipline.map((d) => (
+                              <li key={d.code}>
+                                <span className="font-mono font-bold text-[#1c5580]">{d.code}</span>{' '}
+                                — {d.description}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5">
+                          <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1.5">
+                            Standard Status Codes (Work in Progress &amp; Shared)
+                          </div>
+                          <ul className="space-y-1 m-0 pl-0 list-none">
+                            {NATIONAL_ANNEX_SPEC.statusCodes
+                              .filter((s) => s.group !== 'Contract')
+                              .map((s) => (
+                                <li key={s.code}>
+                                  <span className="font-mono font-bold text-[#1c5580]">
+                                    {s.code}
+                                  </span>{' '}
+                                  <span className="text-[#6c7e90]">({s.group})</span> —{' '}
+                                  {s.description}
+                                </li>
+                              ))}
+                          </ul>
+                        </div>
+
+                        <div className="bg-white border border-[#e4ecf5] rounded p-2.5 space-y-2">
+                          <div>
+                            <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1">
+                              Contract Status Codes (A1–A5)
+                            </div>
+                            <p className="m-0 mb-1.5 text-[10px] text-[#9b2c2c] font-medium">
+                              {NATIONAL_ANNEX_SPEC.contractNote}
+                            </p>
+                            <ul className="space-y-0.5 m-0 pl-0 list-none">
+                              {NATIONAL_ANNEX_SPEC.statusCodes
+                                .filter((s) => s.group === 'Contract')
+                                .map((s) => (
+                                  <li key={s.code}>
+                                    <span className="font-mono font-bold text-[#1c5580]">
+                                      {s.code}
+                                    </span>{' '}
+                                    — {s.description}
+                                  </li>
+                                ))}
+                            </ul>
+                          </div>
+                          <div className="pt-2 border-t border-[#edf2f7]">
+                            <div className="font-bold text-[#14253d] uppercase text-[10px] mb-1">
+                              Revision Code Rules (P01.01, P01, C01)
+                            </div>
+                            <p className="m-0 text-[#475e77] leading-relaxed">
+                              {NATIONAL_ANNEX_SPEC.revisionNotes}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                )}
               </div>
             </div>
           </div>

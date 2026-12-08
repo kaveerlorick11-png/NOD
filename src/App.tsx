@@ -2251,6 +2251,14 @@ export default function App() {
               setManageCodesProjectId(pid);
               setIsManageCodesOpen(true);
             }}
+            onApplyStandardCodeLists={async (pid, pcode, codeLists) => {
+              await saveSharedCodeLists({
+                projectId: pid,
+                projectCode: pcode,
+                codeLists,
+              });
+              showToast(`Applied standard naming code lists to ${pcode}.`, 'success');
+            }}
             onOpenNewProject={() => setProjectModalMode('create')}
             onDeleteProject={handleDeleteProject}
             onClearDeliverables={handleClearDeliverables}

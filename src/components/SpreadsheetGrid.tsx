@@ -11,6 +11,12 @@ import {
 } from '../types';
 import { codesFor } from '../utils/helpers';
 import { CDE_STATUS_META } from '../utils/cdeVerification';
+import {
+  CORK_DOCKLANDS_SPEC,
+  NATIONAL_ANNEX_SPEC,
+  isCorkDocklandsStandard,
+  isNationalAnnexStandard,
+} from '../utils/informationStandards';
 import { openProtectedR2File } from '../services/authClient';
 
 interface SpreadsheetGridProps {
@@ -79,11 +85,21 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
     onUpdateCell(rowId, key, newValue, true, prevVal);
   };
 
+  const isCorkStandard = isCorkDocklandsStandard(project.standard);
+  const isNationalAnnex = !isCorkStandard && isNationalAnnexStandard(project.standard);
+
   const totalColCount =
     FIELDS.length + 2 + (showCdeColumns ? CDE_VERIFICATION_COLUMNS.length : 0);
 
   return (
     <div className="overflow-auto bg-white border border-[#d9e2ed] border-t-0 max-h-[65vh] min-h-[300px] shadow-sm relative">
+      {isNationalAnnex && (
+        <datalist id="na-revision-codes">
+          {NATIONAL_ANNEX_SPEC.revisionCodes.map((rev) => (
+            <option key={rev} value={rev} />
+          ))}
+        </datalist>
+      )}
       <table
         className={`border-collapse border-spacing-0 table-fixed w-full text-[12px] ${
           showCdeColumns ? 'min-w-[3900px]' : 'min-w-[2300px]'
@@ -160,6 +176,12 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                   const isDocNo = key === 'documentNumber';
                   const val = r[key] ?? '';
 
+                  const isCorkPurpose = isCorkStandard && key === 'purposeCode';
+                  const isNationalAnnexStatus = isNationalAnnex && key === 'purposeCode';
+                  const isCorkAcceptance = isCorkStandard && key === 'acceptanceCode';
+                  const isCorkRevision = isCorkStandard && key === 'revision';
+                  const isNationalAnnexRevision = isNationalAnnex && key === 'revision';
+
                   return (
                     <td
                       key={key}
@@ -191,6 +213,103 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                               {code}
                             </option>
                           ))}
+                        </select>
+                      ) : isCorkPurpose ? (
+                        <select
+                          value={val}
+                          aria-label={label}
+                          disabled={!canEdit}
+                          title={
+                            !canEdit
+                              ? 'You do not have permission to edit deliverables'
+                              : 'Select Cork Docklands Purpose Code (P1–P10)'
+                          }
+                          onChange={(e) =>
+                            canEdit &&
+                            onUpdateCell(r._id, key, e.target.value, true, String(val))
+                          }
+                          className={`w-full h-[37px] block border border-transparent bg-transparent outline-none rounded-none px-2 py-1 text-[#263449] font-medium focus:bg-[#eef6ff] focus:border-[#237dca] focus:ring-1 focus:ring-[#237dca] ${
+                            canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'
+                          }`}
+                        >
+                          <option value="">—</option>
+                          {CORK_DOCKLANDS_SPEC.purposeCodes.map((item) => (
+                            <option key={item.code} value={item.code}>
+                              {item.code} — {item.description}
+                            </option>
+                          ))}
+                          {Boolean(val) &&
+                            !CORK_DOCKLANDS_SPEC.purposeCodes.some(
+                              (item) => item.code === String(val)
+                            ) && (
+                              <option value={String(val)}>{String(val)}</option>
+                            )}
+                        </select>
+                      ) : isNationalAnnexStatus ? (
+                        <select
+                          value={val}
+                          aria-label={label}
+                          disabled={!canEdit}
+                          title={
+                            !canEdit
+                              ? 'You do not have permission to edit deliverables'
+                              : 'Select ISO 19650-2 National Annex Status Code (S0–S5, A1–A5)'
+                          }
+                          onChange={(e) =>
+                            canEdit &&
+                            onUpdateCell(r._id, key, e.target.value, true, String(val))
+                          }
+                          className={`w-full h-[37px] block border border-transparent bg-transparent outline-none rounded-none px-2 py-1 text-[#263449] font-medium focus:bg-[#eef6ff] focus:border-[#237dca] focus:ring-1 focus:ring-[#237dca] ${
+                            canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'
+                          }`}
+                        >
+                          <option value="">—</option>
+                          {NATIONAL_ANNEX_SPEC.statusCodes.map((item) => (
+                            <option
+                              key={item.code}
+                              value={item.code}
+                              title={`${item.description} · Revision: ${item.revisionRule}`}
+                            >
+                              {item.code} — {item.shortLabel}
+                            </option>
+                          ))}
+                          {Boolean(val) &&
+                            !NATIONAL_ANNEX_SPEC.statusCodes.some(
+                              (item) => item.code === String(val)
+                            ) && (
+                              <option value={String(val)}>{String(val)}</option>
+                            )}
+                        </select>
+                      ) : isCorkAcceptance ? (
+                        <select
+                          value={val}
+                          aria-label={label}
+                          disabled={!canEdit}
+                          title={
+                            !canEdit
+                              ? 'You do not have permission to edit deliverables'
+                              : 'Select Cork Docklands Acceptance Code (S, A, B, C, D)'
+                          }
+                          onChange={(e) =>
+                            canEdit &&
+                            onUpdateCell(r._id, key, e.target.value, true, String(val))
+                          }
+                          className={`w-full h-[37px] block border border-transparent bg-transparent outline-none rounded-none px-2 py-1 text-[#263449] font-medium focus:bg-[#eef6ff] focus:border-[#237dca] focus:ring-1 focus:ring-[#237dca] ${
+                            canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'
+                          }`}
+                        >
+                          <option value="">—</option>
+                          {CORK_DOCKLANDS_SPEC.acceptanceCodes.map((item) => (
+                            <option key={item.code} value={item.code}>
+                              {item.code} — {item.description}
+                            </option>
+                          ))}
+                          {Boolean(val) &&
+                            !CORK_DOCKLANDS_SPEC.acceptanceCodes.some(
+                              (item) => item.code === String(val)
+                            ) && (
+                              <option value={String(val)}>{String(val)}</option>
+                            )}
                         </select>
                       ) : OPTIONS[kind as keyof typeof OPTIONS] ? (
                         <select
@@ -307,13 +426,32 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                           type={kind === 'date' ? 'date' : 'text'}
                           value={val}
                           aria-label={label}
-                          placeholder={isManualNumber ? 'e.g. 00001' : undefined}
+                          list={isNationalAnnexRevision ? 'na-revision-codes' : undefined}
+                          placeholder={
+                            isManualNumber
+                              ? isNationalAnnex
+                                ? 'e.g. 03001'
+                                : 'e.g. 00001'
+                              : isCorkRevision
+                              ? '0'
+                              : isNationalAnnexRevision
+                              ? 'P01 / P01.01'
+                              : undefined
+                          }
                           readOnly={isDocNo || !canEdit}
                           title={
                             isDocNo
                               ? 'Automatically generated from the naming containers'
                               : isManualNumber && canEdit
-                              ? 'Enter number manually (e.g. 00001)'
+                              ? isCorkStandard
+                                ? 'Enter Stage (00–06) + Series (000–900) number manually (e.g. 03101)'
+                                : isNationalAnnex
+                                ? 'Enter Stage (00–12) + sequential number manually (e.g. 03001)'
+                                : 'Enter number manually (e.g. 00001)'
+                              : isCorkRevision && canEdit
+                              ? CORK_DOCKLANDS_SPEC.revisionNotes
+                              : isNationalAnnexRevision && canEdit
+                              ? NATIONAL_ANNEX_SPEC.revisionNotes
                               : !canEdit
                               ? 'You do not have permission to edit deliverables'
                               : undefined

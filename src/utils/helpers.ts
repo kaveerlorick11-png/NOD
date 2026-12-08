@@ -1,7 +1,6 @@
 import {
   AuditAction,
   AuditLogEntry,
-  DEFAULT_CODES,
   Deliverable,
   FIELDS,
   NAMING_KEYS,
@@ -11,6 +10,7 @@ import {
   UserRole,
   WorkspaceUser,
 } from '../types';
+import { getStandardDefaultCodeLists } from './informationStandards';
 
 export const uid = (): string => {
   return (
@@ -51,9 +51,11 @@ export const ensureCodeLists = (p: Project): void => {
     };
   }
 
+  const fallbackLists = getStandardDefaultCodeLists(p.standard, p.code);
+
   for (const key of NAMING_KEYS) {
     if (!Array.isArray(p.codeLists[key])) {
-      p.codeLists[key] = [...DEFAULT_CODES[key]];
+      p.codeLists[key] = [...fallbackLists[key]];
     }
     const fromRows = (p.rows || []).map((r) => r[key] as string);
     p.codeLists[key] = uniqueCodes([...p.codeLists[key], ...fromRows]);
