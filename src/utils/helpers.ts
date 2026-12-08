@@ -2,6 +2,7 @@ import {
   AuditAction,
   AuditLogEntry,
   Deliverable,
+  EnterpriseRole,
   FIELDS,
   NAMING_KEYS,
   NamingKey,
@@ -242,8 +243,39 @@ export const createDeliverable = (
   return d;
 };
 
-export const defaultPermissionsForRole = (role: UserRole): UserPermissions => {
-  if (role === 'Administrator') {
+export const enterpriseToLegacyRole = (enterpriseRole: EnterpriseRole): UserRole => {
+  switch (enterpriseRole) {
+    case 'System Administrator':
+    case 'Organisation Administrator':
+      return 'Administrator';
+    case 'Project Administrator':
+    case 'Information Manager':
+      return 'Project Manager';
+    case 'Task Team Member':
+      return 'Contributor';
+    case 'Reviewer':
+    case 'Read-only User':
+    default:
+      return 'Viewer';
+  }
+};
+
+export const isWorkspaceAdminRole = (
+  role?: UserRole,
+  enterpriseRole?: EnterpriseRole
+): boolean => {
+  return (
+    role === 'Administrator' ||
+    enterpriseRole === 'System Administrator' ||
+    enterpriseRole === 'Organisation Administrator'
+  );
+};
+
+export const defaultPermissionsForRole = (
+  role: UserRole,
+  enterpriseRole?: EnterpriseRole
+): UserPermissions => {
+  if (isWorkspaceAdminRole(role, enterpriseRole)) {
     return {
       canCreateProject: true,
       canAddDeliverables: true,
@@ -253,7 +285,11 @@ export const defaultPermissionsForRole = (role: UserRole): UserPermissions => {
       canManageSettings: true,
     };
   }
-  if (role === 'Project Manager') {
+  if (
+    enterpriseRole === 'Project Administrator' ||
+    enterpriseRole === 'Information Manager' ||
+    role === 'Project Manager'
+  ) {
     return {
       canCreateProject: false,
       canAddDeliverables: true,
@@ -263,7 +299,17 @@ export const defaultPermissionsForRole = (role: UserRole): UserPermissions => {
       canManageSettings: true,
     };
   }
-  if (role === 'Contributor') {
+  if (enterpriseRole === 'Reviewer') {
+    return {
+      canCreateProject: false,
+      canAddDeliverables: false,
+      canEditDeliverables: false,
+      canDeleteDeliverables: false,
+      canImportExport: true,
+      canManageSettings: false,
+    };
+  }
+  if (role === 'Contributor' || enterpriseRole === 'Task Team Member') {
     return {
       canCreateProject: false,
       canAddDeliverables: true,
@@ -278,7 +324,7 @@ export const defaultPermissionsForRole = (role: UserRole): UserPermissions => {
     canAddDeliverables: false,
     canEditDeliverables: false,
     canDeleteDeliverables: false,
-    canImportExport: true,
+    canImportExport: false,
     canManageSettings: false,
   };
 };
@@ -288,11 +334,13 @@ export const createDefaultUsers = (): WorkspaceUser[] => {
   return [
     {
       id: 'kaveerlorick11_gmail_com',
+      orgId: 'org_nod',
       name: 'Kaveer Lorick',
       email: 'kaveerlorick11@gmail.com',
       role: 'Administrator',
+      enterpriseRole: 'System Administrator',
       team: 'Information Management',
-      permissions: defaultPermissionsForRole('Administrator'),
+      permissions: defaultPermissionsForRole('Administrator', 'System Administrator'),
       addedAt: now,
     },
     {

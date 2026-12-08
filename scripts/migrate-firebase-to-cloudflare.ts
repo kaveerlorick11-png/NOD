@@ -247,7 +247,7 @@ export async function migrateSnapshotData(
 ): Promise<MigrationSummary> {
   const runId = `mig_${crypto.randomBytes(6).toString('hex')}`;
   const orgId = asPreserveString(snapshot.orgId, 'org_nod') || 'org_nod';
-  const orgName = asPreserveString(snapshot.orgName, "Nicholas O'Dwyer") || "Nicholas O'Dwyer";
+  const orgName = asPreserveString(snapshot.orgName, "Nicholas O'Dwyer Ltd") || "Nicholas O'Dwyer Ltd";
   const now = new Date().toISOString();
 
   const counts = {
@@ -290,7 +290,7 @@ export async function migrateSnapshotData(
   pushStmt(
     `INSERT OR REPLACE INTO organisations (id, name, slug, primary_domain, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
-    [orgId, orgName, 'nicholas-odwyer', 'nodwyer.com', now, now]
+    [orgId, orgName, 'nod', 'nodwyer.com', now, now]
   );
 
   // 2. Users / Workspace Members

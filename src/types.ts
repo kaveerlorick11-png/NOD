@@ -148,6 +148,7 @@ export interface UserPermissions {
 export interface WorkspaceUser {
   id: string;
   uid?: string;
+  orgId?: string;
   name: string;
   email: string;
   role: UserRole;

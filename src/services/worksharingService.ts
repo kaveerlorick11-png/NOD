@@ -33,6 +33,7 @@ import {
   defaultPermissionsForRole,
   DEMO_ROWS,
   ensureCodeLists,
+  isWorkspaceAdminRole,
   namingSegment,
   uid,
   uniqueCodes,
@@ -185,15 +186,16 @@ function sanitizeProjectWiseConfig(raw: unknown): ProjectWiseConfig | undefined 
 
 export function sanitizePermissions(
   role: UserRole,
-  rawPerms: Partial<UserPermissions> | undefined
+  rawPerms: Partial<UserPermissions> | undefined,
+  enterpriseRole?: EnterpriseRole
 ): UserPermissions {
-  const defaults = defaultPermissionsForRole(role);
+  const defaults = defaultPermissionsForRole(role, enterpriseRole);
   const perms = rawPerms || {};
+  const isAdmin = isWorkspaceAdminRole(role, enterpriseRole);
   return {
-    canCreateProject:
-      role === 'Administrator'
-        ? Boolean(perms.canCreateProject ?? defaults.canCreateProject)
-        : false,
+    canCreateProject: isAdmin
+      ? Boolean(perms.canCreateProject ?? defaults.canCreateProject)
+      : false,
     canAddDeliverables: Boolean(perms.canAddDeliverables ?? defaults.canAddDeliverables),
     canEditDeliverables: Boolean(perms.canEditDeliverables ?? defaults.canEditDeliverables),
     canDeleteDeliverables: Boolean(
@@ -232,7 +234,7 @@ export function getEffectiveProjectPermissions(
   member: WorkspaceUser
 ): UserPermissions {
   if (
-    member.role === 'Administrator' ||
+    isWorkspaceAdminRole(member.role, member.enterpriseRole) ||
     (project?.ownerUid && member.uid && project.ownerUid === member.uid)
   ) {
     return {
@@ -268,7 +270,7 @@ export function getEffectiveProjectRole(
   project: Project | null | undefined,
   member: WorkspaceUser
 ): UserRole {
-  if (member.role === 'Administrator') return 'Administrator';
+  if (isWorkspaceAdminRole(member.role, member.enterpriseRole)) return 'Administrator';
   const override = lookupProjectMemberOverride(
     project?.memberPermissions,
     member.email,
@@ -283,7 +285,7 @@ export function canUserManageProject(
   project: Project | null | undefined,
   member: WorkspaceUser
 ): boolean {
-  if (member.role === 'Administrator') return true;
+  if (isWorkspaceAdminRole(member.role, member.enterpriseRole)) return true;
   if (!project) return false;
   if (project.ownerUid && member.uid && project.ownerUid === member.uid) return true;
   const effRole = getEffectiveProjectRole(project, member);
@@ -311,6 +313,7 @@ export async function ensureWorkspaceSession(
       user: {
         id: string;
         uid: string;
+        orgId?: string;
         email: string;
         name: string;
         role: UserRole;
@@ -324,19 +327,28 @@ export async function ensureWorkspaceSession(
       operationType: OperationType.GET,
     });
 
+    const resolvedRole = normalizeRole(boot.user.role);
     const member: WorkspaceUser = {
       id: boot.user.id || emailToKey(email),
       uid: boot.user.uid || sessionUser.uid,
+      orgId: boot.user.orgId || sessionUser.orgId || 'org_nod',
       name: boot.user.name || sessionUser.displayName || email,
       email,
-      role: normalizeRole(boot.user.role),
+      role: resolvedRole,
       enterpriseRole: boot.user.enterpriseRole,
       team: boot.user.team || '',
-      permissions: sanitizePermissions(normalizeRole(boot.user.role), boot.user.permissions),
+      permissions: sanitizePermissions(
+        resolvedRole,
+        boot.user.permissions,
+        boot.user.enterpriseRole
+      ),
       addedAt: new Date().toISOString(),
     };
 
-    if (member.role === 'Administrator' && (!boot.projects || boot.projects.length === 0)) {
+    if (
+      isWorkspaceAdminRole(member.role, member.enterpriseRole) &&
+      (!boot.projects || boot.projects.length === 0)
+    ) {
       await seedTestingEnvironmentDemoData({
         adminUid: member.uid || sessionUser.uid,
         adminEmail: email,
@@ -1058,37 +1070,11 @@ export async function addSharedWorkspaceMember(params: {
         enterpriseRole: params.enterpriseRole,
         team: params.team,
         permissions: params.permissions,
+        assignedProjectIds: params.assignedProjectIds,
       },
       operationType: OperationType.CREATE,
     }
   );
-
-  if (params.role !== 'Administrator' && params.projects.length > 0) {
-    const allowedSet = new Set(
-      params.assignedProjectIds !== undefined
-        ? params.assignedProjectIds
-        : params.projects.map((p) => p.id)
-    );
-    const memberKey = emailToKey(params.email);
-    await Promise.all(
-      params.projects.map((proj) =>
-        apiRequestJson(
-          `/api/projects/${encodeURIComponent(proj.id)}/members/${encodeURIComponent(memberKey)}`,
-          {
-            method: 'PUT',
-            body: {
-              email: params.email,
-              enabled: allowedSet.has(proj.id),
-              role: params.role,
-              enterpriseRole: params.enterpriseRole,
-              permissions: params.permissions,
-            },
-            operationType: OperationType.UPDATE,
-          }
-        ).catch(() => undefined)
-      )
-    );
-  }
 
   emitWorkspaceTopic('members');
   emitWorkspaceTopic('projects');

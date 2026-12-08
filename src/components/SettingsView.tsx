@@ -39,7 +39,13 @@ import {
   WorkspaceServerSettings,
   WorkspaceUser,
 } from '../types';
-import { defaultPermissionsForRole, exportToCSV, uniqueCodes } from '../utils/helpers';
+import {
+  defaultPermissionsForRole,
+  exportToCSV,
+  isWorkspaceAdminRole,
+  uniqueCodes,
+} from '../utils/helpers';
+import { formatApiError } from '../services/authClient';
 import {
   CORK_DOCKLANDS_SPEC,
   CORK_DOCKLANDS_STANDARD_NAME,
@@ -310,11 +316,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newEnterpriseRole, setNewEnterpriseRole] =
     useState<EnterpriseRole>('Task Team Member');
   const [newPermissions, setNewPermissions] = useState<UserPermissions>(() =>
-    defaultPermissionsForRole('Contributor')
+    defaultPermissionsForRole('Contributor', 'Task Team Member')
   );
   const [assignedProjectIds, setAssignedProjectIds] = useState<string[]>(() =>
     allProjects.map((p) => p.id)
   );
+  const [addingUser, setAddingUser] = useState(false);
   const [userFormError, setUserFormError] = useState('');
   const [userFormSuccess, setUserFormSuccess] = useState('');
   const [inviteTarget, setInviteTarget] = useState<{
@@ -434,9 +441,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleNewRoleChange = (role: UserRole) => {
+    const defaultEnterprise = legacyToDefaultEnterpriseRole(role);
     setNewRole(role);
-    setNewEnterpriseRole(legacyToDefaultEnterpriseRole(role));
-    setNewPermissions(defaultPermissionsForRole(role));
+    setNewEnterpriseRole(defaultEnterprise);
+    setNewPermissions(defaultPermissionsForRole(role, defaultEnterprise));
   };
 
   const handleNewEnterpriseRoleChange = (enterpriseRole: EnterpriseRole) => {
@@ -444,11 +452,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const mapped =
       ENTERPRISE_ROLES.find((r) => r.label === enterpriseRole)?.legacyRole || 'Viewer';
     setNewRole(mapped);
-    const basePerms = defaultPermissionsForRole(mapped);
-    if (enterpriseRole === 'Reviewer') {
-      basePerms.canImportExport = true;
-    }
-    setNewPermissions(basePerms);
+    setNewPermissions(defaultPermissionsForRole(mapped, enterpriseRole));
   };
 
   const handleToggleNewPerm = (key: keyof UserPermissions) => {
@@ -469,6 +473,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addingUser) return;
     const cleanName = newName.trim();
     const cleanEmail = newEmail.trim().toLowerCase();
 
@@ -489,18 +494,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       .filter((p) => assignedProjectIds.includes(p.id))
       .map((p) => p.code);
 
-    await onAddUser({
-      name: cleanName,
-      email: cleanEmail,
-      role: newRole,
-      enterpriseRole: newEnterpriseRole,
-      team: newTeam.trim() || 'General',
-      permissions: {
-        ...newPermissions,
-        canCreateProject: newRole === 'Administrator' ? newPermissions.canCreateProject : false,
-      },
-      assignedProjectIds,
-    });
+    setAddingUser(true);
+    setUserFormError('');
+    setUserFormSuccess('');
+    try {
+      await onAddUser({
+        name: cleanName,
+        email: cleanEmail,
+        role: newRole,
+        enterpriseRole: newEnterpriseRole,
+        team: newTeam.trim() || 'General',
+        permissions: {
+          ...newPermissions,
+          canCreateProject: newRole === 'Administrator' ? newPermissions.canCreateProject : false,
+        },
+        assignedProjectIds,
+      });
+    } catch (err: unknown) {
+      setUserFormError(formatApiError(err, 'Unable to provision user in workspace.'));
+      setAddingUser(false);
+      return;
+    } finally {
+      setAddingUser(false);
+    }
 
     setInviteTarget({
       name: cleanName,
@@ -514,7 +530,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setNewTeam('Civil Engineering');
     setNewRole('Contributor');
     setNewEnterpriseRole('Task Team Member');
-    setNewPermissions(defaultPermissionsForRole('Contributor'));
+    setNewPermissions(defaultPermissionsForRole('Contributor', 'Task Team Member'));
     setUserFormError('');
     setUserFormSuccess(
       `Provisioned ${cleanName} (${newEnterpriseRole}) and prepared invite for ${cleanEmail}.`
@@ -1747,10 +1763,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full bg-[#2366a4] text-white border border-[#2366a4] hover:bg-[#194f82] rounded-[6px] py-2.5 px-3 font-bold text-[13px] transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
+                  disabled={addingUser}
+                  className="w-full bg-[#2366a4] text-white border border-[#2366a4] hover:bg-[#194f82] disabled:opacity-60 disabled:cursor-not-allowed rounded-[6px] py-2.5 px-3 font-bold text-[13px] transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>Add &amp; Prepare Invite</span>
+                  <span>{addingUser ? 'Adding & Preparing Invite...' : 'Add & Prepare Invite'}</span>
                 </button>
               </form>
             </div>
@@ -1934,12 +1951,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="space-y-3">
                 {users.map((u) => {
                   const isCurrentActive = u.id === activeUser.id;
-                  const isLastAdmin = u.role === 'Administrator' && adminCount <= 1;
-                  const roleDefaults = defaultPermissionsForRole(u.role);
+                  const isWorkspaceAdmin = isWorkspaceAdminRole(u.role, u.enterpriseRole);
+                  const isLastAdmin = isWorkspaceAdmin && adminCount <= 1;
+                  const roleDefaults = defaultPermissionsForRole(u.role, u.enterpriseRole);
                   const hasCustomPerms = PERMISSION_LABELS.some(
                     (p) => u.permissions[p.key] !== roleDefaults[p.key]
                   );
-                  const isWorkspaceAdmin = u.role === 'Administrator';
                   const assignedProjectsCount = allProjects.filter((p) => {
                     if (isWorkspaceAdmin) return true;
                     const override = lookupProjectMemberOverride(
@@ -2051,7 +2068,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <button
                               type="button"
                               onClick={() =>
-                                onUpdateUserPermissions(u.id, defaultPermissionsForRole(u.role))
+                                onUpdateUserPermissions(
+                                  u.id,
+                                  defaultPermissionsForRole(u.role, u.enterpriseRole)
+                                )
                               }
                               className="h-[32px] px-2.5 bg-white hover:bg-[#f1f5fa] text-[#475e77] border border-[#cbd6e4] rounded-[5px] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 transition-colors"
                               title="Reset permissions to role defaults"

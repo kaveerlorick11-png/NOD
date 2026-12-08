@@ -1,6 +1,7 @@
 import type { D1Database, D1PreparedStatement, WorkerEnv } from './env';
 import {
   authenticateRequest,
+  DEFAULT_ORG_ID,
   defaultPermissionsForRole,
   deterministicUidForEmail,
   emailToKey,
@@ -12,6 +13,7 @@ import {
   normalizeEnterpriseRole,
   normalizeLegacyRole,
   sanitizePermissions,
+  SESSION_COOKIE_NAME,
   type AuthenticatedUser,
   type EnterpriseRole,
   type LegacyUserRole,
@@ -69,6 +71,50 @@ function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string,
       ...(extraHeaders || {}),
     },
   });
+}
+
+function isHttpsRequest(request: Request): boolean {
+  try {
+    const parsed = new URL(request.url);
+    if (parsed.protocol === 'https:') return true;
+  } catch {
+    // ignore URL parse failure
+  }
+  const forwarded = request.headers.get('x-forwarded-proto') || '';
+  return forwarded.split(',')[0].trim().toLowerCase() === 'https';
+}
+
+function buildSessionCookieHeader(token: string, request: Request): string {
+  const secureFlags = isHttpsRequest(request)
+    ? 'Secure; SameSite=None; Partitioned'
+    : 'SameSite=Lax';
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=43200; HttpOnly; ${secureFlags}`;
+}
+
+function clearSessionCookieHeader(request: Request): string {
+  const secureFlags = isHttpsRequest(request)
+    ? 'Secure; SameSite=None; Partitioned'
+    : 'SameSite=Lax';
+  return `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; ${secureFlags}`;
+}
+
+function passesCookieCsrfCheck(request: Request): boolean {
+  if (request.headers.get('x-requested-with')) return true;
+  const origin = request.headers.get('origin');
+  const expectedHost = (
+    request.headers.get('x-forwarded-host') ||
+    request.headers.get('host') ||
+    ''
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!origin || !expectedHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
 }
 
 function errorResponse(error: string, status = 400, code?: string, extra?: Record<string, unknown>): Response {
@@ -331,11 +377,11 @@ async function hydrateProjectsForUser(db: D1Database, user: AuthenticatedUser) {
     : await db
         .prepare(
           `SELECT DISTINCT p.* FROM projects p
-           LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_email = ?
-           WHERE p.org_id = ? AND (p.owner_uid = ? OR (pm.user_email = ? AND pm.enabled = 1))
+           LEFT JOIN project_members pm ON pm.project_id = p.id AND LOWER(pm.user_email) = ?
+           WHERE p.org_id = ? AND (p.owner_uid = ? OR (LOWER(pm.user_email) = ? AND pm.enabled = 1))
            ORDER BY p.created_at ASC`
         )
-        .bind(user.email, user.orgId, user.uid, user.email)
+        .bind(user.email.toLowerCase(), user.orgId, user.uid, user.email.toLowerCase())
         .all<Record<string, unknown>>();
 
   const projects = projRows.results || [];
@@ -655,6 +701,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         authenticated: true,
         authSource: auth.authSource,
         user: {
+          id: auth.user.id,
           uid: auth.user.uid,
           email: auth.user.email,
           displayName: auth.user.name,
@@ -674,7 +721,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Enter a valid email address.', 400);
       }
       const row = await env.DB.prepare(
-        'SELECT enabled, password_hash FROM users WHERE email = ? LIMIT 1'
+        'SELECT enabled, password_hash FROM users WHERE LOWER(email) = ? LIMIT 1'
       )
         .bind(cleanEmail)
         .first<{ enabled: number; password_hash: string | null }>();
@@ -699,7 +746,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       const row = await env.DB.prepare(
         `SELECT id, uid, org_id, email, name, role, enterprise_role, permissions_json, password_hash, enabled
-         FROM users WHERE email = ? LIMIT 1`
+         FROM users WHERE LOWER(email) = ? LIMIT 1`
       )
         .bind(cleanEmail)
         .first<Record<string, unknown>>();
@@ -722,12 +769,20 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const { hashHex, saltHex } = await hashPasswordPbkdf2(password);
       const now = new Date().toISOString();
       const nextName = body.displayName ? String(body.displayName).trim().slice(0, 120) : String(row.name);
+      const orgId = String(row.org_id || DEFAULT_ORG_ID);
+      const rawRole = normalizeLegacyRole(row.role);
+      const enterpriseRole = normalizeEnterpriseRole(row.enterprise_role, rawRole);
+      const role: LegacyUserRole =
+        enterpriseRole === 'System Administrator' || enterpriseRole === 'Organisation Administrator'
+          ? 'Administrator'
+          : rawRole;
+      const permissions = sanitizePermissions(parseJsonSafe(row.permissions_json, null), role, enterpriseRole);
 
       await env.DB.prepare(
         `UPDATE users
          SET password_hash = ?, password_salt = ?, name = ?, email_verified = 1,
              auth_provider = 'password', last_login_at = ?, updated_at = ?
-         WHERE email = ?`
+         WHERE LOWER(email) = ?`
       )
         .bind(hashHex, saltHex, nextName, now, now, cleanEmail)
         .run();
@@ -736,23 +791,30 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         {
           uid: String(row.uid),
           email: cleanEmail,
-          orgId: String(row.org_id || 'org_nod'),
+          orgId,
         },
         getRuntimeSecret(env.CF_SESSION_SECRET)
       );
 
-      return jsonResponse({
-        ok: true,
-        token,
-        user: {
-          uid: String(row.uid),
-          email: cleanEmail,
-          displayName: nextName,
-          emailVerified: true,
-          role: normalizeLegacyRole(row.role),
-          enterpriseRole: normalizeEnterpriseRole(row.enterprise_role, normalizeLegacyRole(row.role)),
+      return jsonResponse(
+        {
+          ok: true,
+          token,
+          user: {
+            id: String(row.id),
+            uid: String(row.uid),
+            orgId,
+            email: cleanEmail,
+            displayName: nextName,
+            emailVerified: true,
+            role,
+            enterpriseRole,
+            permissions,
+          },
         },
-      });
+        200,
+        { 'Set-Cookie': buildSessionCookieHeader(token, request) }
+      );
     }
 
     if (method === 'POST' && pathname === '/api/auth/login') {
@@ -764,8 +826,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       const row = await env.DB.prepare(
-        `SELECT id, uid, org_id, email, name, role, enterprise_role, password_hash, password_salt, enabled
-         FROM users WHERE email = ? LIMIT 1`
+        `SELECT id, uid, org_id, email, name, role, enterprise_role, permissions_json, password_hash, password_salt, enabled
+         FROM users WHERE LOWER(email) = ? LIMIT 1`
       )
         .bind(cleanEmail)
         .first<Record<string, unknown>>();
@@ -795,31 +857,47 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         .bind(now, now, String(row.uid))
         .run();
 
+      const orgId = String(row.org_id || DEFAULT_ORG_ID);
+      const rawRole = normalizeLegacyRole(row.role);
+      const enterpriseRole = normalizeEnterpriseRole(row.enterprise_role, rawRole);
+      const role: LegacyUserRole =
+        enterpriseRole === 'System Administrator' || enterpriseRole === 'Organisation Administrator'
+          ? 'Administrator'
+          : rawRole;
+      const permissions = sanitizePermissions(parseJsonSafe(row.permissions_json, null), role, enterpriseRole);
+
       const token = await signSessionToken(
         {
           uid: String(row.uid),
           email: cleanEmail,
-          orgId: String(row.org_id || 'org_nod'),
+          orgId,
         },
         getRuntimeSecret(env.CF_SESSION_SECRET)
       );
 
-      return jsonResponse({
-        ok: true,
-        token,
-        user: {
-          uid: String(row.uid),
-          email: cleanEmail,
-          displayName: String(row.name),
-          emailVerified: true,
-          role: normalizeLegacyRole(row.role),
-          enterpriseRole: normalizeEnterpriseRole(row.enterprise_role, normalizeLegacyRole(row.role)),
+      return jsonResponse(
+        {
+          ok: true,
+          token,
+          user: {
+            id: String(row.id),
+            uid: String(row.uid),
+            orgId,
+            email: cleanEmail,
+            displayName: String(row.name),
+            emailVerified: true,
+            role,
+            enterpriseRole,
+            permissions,
+          },
         },
-      });
+        200,
+        { 'Set-Cookie': buildSessionCookieHeader(token, request) }
+      );
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
-      return jsonResponse({ ok: true });
+      return jsonResponse({ ok: true }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) });
     }
 
     // -----------------------------------------------------------------------
@@ -836,6 +914,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     const currentUser = authAttempt.user;
     if (!currentUser) {
       return errorResponse('Authentication required.', 401, 'unauthenticated');
+    }
+    if (
+      authAttempt.authSource === 'session-cookie' &&
+      method !== 'GET' &&
+      method !== 'HEAD' &&
+      !passesCookieCsrfCheck(request)
+    ) {
+      return errorResponse('Invalid request origin for cookie-authenticated mutation.', 403);
     }
 
     if (method === 'POST' && pathname === '/api/auth/change-password') {
@@ -870,7 +956,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     if (method === 'GET' && pathname === '/api/workspace/bootstrap') {
       const [membersRes, settingsRow, prefRow, projects] = await Promise.all([
         env.DB.prepare(
-          `SELECT id, uid, email, name, role, enterprise_role, team, permissions_json, enabled, added_at
+          `SELECT id, uid, org_id, email, name, role, enterprise_role, team, permissions_json, enabled, added_at
            FROM users WHERE org_id = ? ORDER BY added_at ASC`
         )
           .bind(currentUser.orgId)
@@ -881,11 +967,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       ]);
 
       const members = (membersRes.results || []).map((m) => {
-        const role = normalizeLegacyRole(m.role);
-        const enterpriseRole = normalizeEnterpriseRole(m.enterprise_role, role);
+        const rawRole = normalizeLegacyRole(m.role);
+        const enterpriseRole = normalizeEnterpriseRole(m.enterprise_role, rawRole);
+        const role: LegacyUserRole =
+          enterpriseRole === 'System Administrator' || enterpriseRole === 'Organisation Administrator'
+            ? 'Administrator'
+            : rawRole;
         return {
           id: String(m.id),
           uid: String(m.uid),
+          orgId: String(m.org_id || DEFAULT_ORG_ID),
           email: String(m.email).toLowerCase(),
           name: String(m.name),
           role,
@@ -924,18 +1015,23 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     if (method === 'GET' && pathname === '/api/workspace/members') {
       const membersRes = await env.DB.prepare(
-        `SELECT id, uid, email, name, role, enterprise_role, team, permissions_json, enabled, added_at
+        `SELECT id, uid, org_id, email, name, role, enterprise_role, team, permissions_json, enabled, added_at
          FROM users WHERE org_id = ? ORDER BY added_at ASC`
       )
         .bind(currentUser.orgId)
         .all<Record<string, unknown>>();
 
       const members = (membersRes.results || []).map((m) => {
-        const role = normalizeLegacyRole(m.role);
-        const enterpriseRole = normalizeEnterpriseRole(m.enterprise_role, role);
+        const rawRole = normalizeLegacyRole(m.role);
+        const enterpriseRole = normalizeEnterpriseRole(m.enterprise_role, rawRole);
+        const role: LegacyUserRole =
+          enterpriseRole === 'System Administrator' || enterpriseRole === 'Organisation Administrator'
+            ? 'Administrator'
+            : rawRole;
         return {
           id: String(m.id),
           uid: String(m.uid),
+          orgId: String(m.org_id || DEFAULT_ORG_ID),
           email: String(m.email).toLowerCase(),
           name: String(m.name),
           role,
@@ -949,7 +1045,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (method === 'POST' && pathname === '/api/workspace/members') {
-      if (!isGlobalAdminUser(currentUser) && !currentUser.permissions.canManageSettings) {
+      if (!isGlobalAdminUser(currentUser)) {
         return errorResponse('Only Administrators may invite or manage workspace members.', 403);
       }
       const body = await parseJsonBody<{
@@ -958,12 +1054,29 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         role?: string;
         enterpriseRole?: string;
         team?: string;
+        orgId?: string;
         permissions?: UserPermissions;
+        assignedProjectIds?: string[];
       }>(request);
 
       const cleanEmail = String(body.email || '').trim().toLowerCase();
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return errorResponse('Enter a valid email address.', 400);
+      }
+
+      let targetOrgId = currentUser.orgId || DEFAULT_ORG_ID;
+      if (body.orgId && typeof body.orgId === 'string' && isValidId(body.orgId.trim())) {
+        const requestedOrg = body.orgId.trim();
+        if (requestedOrg !== targetOrgId && currentUser.enterpriseRole !== 'System Administrator') {
+          return errorResponse('Only System Administrators may assign members to another organisation.', 403);
+        }
+        const orgRow = await env.DB.prepare('SELECT id FROM organisations WHERE id = ? LIMIT 1')
+          .bind(requestedOrg)
+          .first<{ id: string }>();
+        if (!orgRow) {
+          return errorResponse('Specified organisation was not found.', 400);
+        }
+        targetOrgId = orgRow.id;
       }
 
       const bootstrapEmail = getBootstrapAdminEmail(env);
@@ -987,17 +1100,20 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const cleanTeam = String(body.team || '').trim().slice(0, 120);
       const now = new Date().toISOString();
 
-      const existing = await env.DB.prepare('SELECT id, uid, added_at FROM users WHERE email = ? LIMIT 1')
-        .bind(cleanEmail)
+      const existing = await env.DB.prepare(
+        'SELECT id, uid, added_at FROM users WHERE LOWER(email) = ? OR id = ? LIMIT 1'
+      )
+        .bind(cleanEmail, memberId)
         .first<{ id: string; uid: string; added_at: string }>();
 
       const resolvedUid = existing?.uid || memberUid;
+      const resolvedId = existing?.id || memberId;
       if (existing) {
         await env.DB.prepare(
-          `UPDATE users SET name = ?, role = ?, enterprise_role = ?, team = ?, permissions_json = ?, enabled = 1, updated_at = ?
-           WHERE email = ?`
+          `UPDATE users SET org_id = ?, email = ?, name = ?, role = ?, enterprise_role = ?, team = ?, permissions_json = ?, enabled = 1, updated_at = ?
+           WHERE id = ?`
         )
-          .bind(cleanName, role, enterpriseRole, cleanTeam, JSON.stringify(perms), now, cleanEmail)
+          .bind(targetOrgId, cleanEmail, cleanName, role, enterpriseRole, cleanTeam, JSON.stringify(perms), now, resolvedId)
           .run();
       } else {
         await env.DB.prepare(
@@ -1007,9 +1123,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'cloudflare-access', ?, ?)`
         )
           .bind(
-            memberId,
+            resolvedId,
             resolvedUid,
-            currentUser.orgId,
+            targetOrgId,
             cleanEmail,
             cleanName,
             role,
@@ -1022,26 +1138,45 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           .run();
       }
 
-      // If Administrator, ensure membership across org projects
-      if (role === 'Administrator') {
-        const projRows = await env.DB.prepare('SELECT id FROM projects WHERE org_id = ?')
-          .bind(currentUser.orgId)
-          .all<{ id: string }>();
-        const adminStmts = (projRows.results || []).map((pr) =>
-          env.DB.prepare(
+      // Sync project memberships atomically in D1
+      const projRows = await env.DB.prepare('SELECT id FROM projects WHERE org_id = ?')
+        .bind(targetOrgId)
+        .all<{ id: string }>();
+      const orgProjects = projRows.results || [];
+      if (orgProjects.length > 0 && (role === 'Administrator' || Array.isArray(body.assignedProjectIds))) {
+        const assignedSet = Array.isArray(body.assignedProjectIds)
+          ? new Set(body.assignedProjectIds.map((p) => String(p)))
+          : null;
+        const memberStmts = orgProjects.map((pr) => {
+          const isMemberEnabled = role === 'Administrator' ? 1 : assignedSet?.has(pr.id) ? 1 : 0;
+          const isPm = isMemberEnabled && (role === 'Administrator' || role === 'Project Manager') ? 1 : 0;
+          return env.DB.prepare(
             `INSERT OR REPLACE INTO project_members (
                id, project_id, user_email, user_id, role, enterprise_role, enabled, is_project_manager, permissions_json, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, 'Administrator', 'System Administrator', 1, 1, ?, ?, ?)`
-          ).bind(`${pr.id}__${memberId}`, pr.id, cleanEmail, resolvedUid, JSON.stringify(perms), now, now)
-        );
-        await runD1BatchChunked(env.DB, adminStmts);
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            `${pr.id}__${memberId}`,
+            pr.id,
+            cleanEmail,
+            resolvedUid,
+            role,
+            enterpriseRole,
+            isMemberEnabled,
+            isPm,
+            JSON.stringify(perms),
+            now,
+            now
+          );
+        });
+        await runD1BatchChunked(env.DB, memberStmts);
       }
 
       return jsonResponse({
         ok: true,
         member: {
-          id: existing?.id || memberId,
+          id: resolvedId,
           uid: resolvedUid,
+          orgId: targetOrgId,
           email: cleanEmail,
           name: cleanName,
           role,
@@ -1054,17 +1189,24 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (method === 'PATCH' && parts[0] === 'api' && parts[1] === 'workspace' && parts[2] === 'members' && parts[3]) {
-      if (!isGlobalAdminUser(currentUser) && !currentUser.permissions.canManageSettings) {
+      if (!isGlobalAdminUser(currentUser)) {
         return errorResponse('Only Administrators may modify member roles or permissions.', 403);
       }
-      const memberId = parts[3];
-      const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
-        .bind(memberId)
+      const memberRef = parts[3];
+      const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ? OR uid = ? LIMIT 1')
+        .bind(memberRef, memberRef)
         .first<Record<string, unknown>>();
       if (!existing) {
         return errorResponse('Member not found.', 404);
       }
+      if (
+        String(existing.org_id || DEFAULT_ORG_ID) !== currentUser.orgId &&
+        currentUser.enterpriseRole !== 'System Administrator'
+      ) {
+        return errorResponse('Cannot modify a member from another organisation.', 403);
+      }
 
+      const memberId = String(existing.id);
       const targetEmail = String(existing.email).toLowerCase();
       const bootstrapEmail = getBootstrapAdminEmail(env);
       const body = await parseJsonBody<{
@@ -1116,6 +1258,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         member: {
           id: memberId,
           uid: String(existing.uid),
+          orgId: String(existing.org_id || DEFAULT_ORG_ID),
           email: targetEmail,
           name: nextName,
           role: nextRole,
@@ -1128,20 +1271,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (method === 'DELETE' && parts[0] === 'api' && parts[1] === 'workspace' && parts[2] === 'members' && parts[3]) {
-      if (!isGlobalAdminUser(currentUser) && !currentUser.permissions.canManageSettings) {
+      if (!isGlobalAdminUser(currentUser)) {
         return errorResponse('Only Administrators may remove workspace members.', 403);
       }
-      const memberId = parts[3];
-      const existing = await env.DB.prepare('SELECT email FROM users WHERE id = ? LIMIT 1')
-        .bind(memberId)
-        .first<{ email: string }>();
+      const memberRef = parts[3];
+      const existing = await env.DB.prepare('SELECT id, uid, org_id, email FROM users WHERE id = ? OR uid = ? LIMIT 1')
+        .bind(memberRef, memberRef)
+        .first<{ id: string; uid: string; org_id: string; email: string }>();
       if (!existing) return errorResponse('Member not found.', 404);
-      if (existing.email.toLowerCase() === getBootstrapAdminEmail(env)) {
-        return errorResponse('The primary Administrator account cannot be removed.', 403);
+      if (
+        String(existing.org_id || DEFAULT_ORG_ID) !== currentUser.orgId &&
+        currentUser.enterpriseRole !== 'System Administrator'
+      ) {
+        return errorResponse('Cannot remove a member from another organisation.', 403);
+      }
+      if (existing.email.toLowerCase() === getBootstrapAdminEmail(env) || existing.uid === currentUser.uid) {
+        return errorResponse('The primary or signed-in Administrator account cannot be removed.', 403);
       }
       await env.DB.batch([
-        env.DB.prepare('DELETE FROM project_members WHERE user_email = ?').bind(existing.email.toLowerCase()),
-        env.DB.prepare('DELETE FROM users WHERE id = ?').bind(memberId),
+        env.DB.prepare('DELETE FROM project_members WHERE LOWER(user_email) = ?').bind(existing.email.toLowerCase()),
+        env.DB.prepare('DELETE FROM users WHERE id = ?').bind(existing.id),
       ]);
       return jsonResponse({ ok: true });
     }
@@ -1794,13 +1943,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const role = requestedEnt ? enterpriseToLegacyRole(requestedEnt) : normalizeLegacyRole(body.role);
         const enterpriseRole = requestedEnt || normalizeEnterpriseRole(undefined, role);
         const perms = sanitizePermissions(body.permissions, role, enterpriseRole);
+
+        const userRow = await env.DB.prepare('SELECT uid, role, enterprise_role FROM users WHERE LOWER(email) = ? LIMIT 1')
+          .bind(targetEmail)
+          .first<{ uid: string; role: string; enterprise_role: string }>();
+
+        const targetIsGlobalAdmin =
+          userRow &&
+          (userRow.role === 'Administrator' ||
+            userRow.enterprise_role === 'System Administrator' ||
+            userRow.enterprise_role === 'Organisation Administrator');
+
+        if (!access.isGlobalAdmin) {
+          if (targetIsGlobalAdmin) {
+            return errorResponse('Only Workspace Administrators may modify Administrator permissions.', 403);
+          }
+          if (
+            role === 'Administrator' ||
+            enterpriseRole === 'System Administrator' ||
+            enterpriseRole === 'Organisation Administrator'
+          ) {
+            return errorResponse('Only Workspace Administrators may grant Administrator roles.', 403);
+          }
+        }
+
         const enabled = body.enabled !== false ? 1 : 0;
         const isPm = enabled && (role === 'Project Manager' || role === 'Administrator') ? 1 : 0;
         const now = new Date().toISOString();
-
-        const userRow = await env.DB.prepare('SELECT uid FROM users WHERE email = ? LIMIT 1')
-          .bind(targetEmail)
-          .first<{ uid: string }>();
 
         await env.DB.prepare(
           `INSERT OR REPLACE INTO project_members (

@@ -57,7 +57,12 @@ export interface ProjectAccessContext {
 }
 
 export const DEFAULT_BOOTSTRAP_ADMIN_EMAIL = 'kaveerlorick11@gmail.com';
+export const DEFAULT_BOOTSTRAP_ADMIN_NAME = 'Kaveer Lorick';
 export const DEFAULT_ORG_ID = 'org_nod';
+export const DEFAULT_ORG_NAME = "Nicholas O'Dwyer Ltd";
+export const DEFAULT_ORG_SLUG = 'nod';
+export const DEFAULT_ORG_DOMAIN = 'nodwyer.com';
+export const SESSION_COOKIE_NAME = 'NOD_SESSION';
 
 export function getBootstrapAdminEmail(env: WorkerEnv): string {
   return String(env.BOOTSTRAP_ADMIN_EMAIL || DEFAULT_BOOTSTRAP_ADMIN_EMAIL)
@@ -107,8 +112,8 @@ export function enterpriseToLegacyRole(enterpriseRole: EnterpriseRole): LegacyUs
     case 'Information Manager':
       return 'Project Manager';
     case 'Task Team Member':
-    case 'Reviewer':
       return 'Contributor';
+    case 'Reviewer':
     case 'Read-only User':
     default:
       return 'Viewer';
@@ -116,7 +121,11 @@ export function enterpriseToLegacyRole(enterpriseRole: EnterpriseRole): LegacyUs
 }
 
 export function defaultPermissionsForRole(role: LegacyUserRole, enterpriseRole?: EnterpriseRole): UserPermissions {
-  if (enterpriseRole === 'System Administrator' || enterpriseRole === 'Organisation Administrator' || role === 'Administrator') {
+  if (
+    enterpriseRole === 'System Administrator' ||
+    enterpriseRole === 'Organisation Administrator' ||
+    role === 'Administrator'
+  ) {
     return {
       canCreateProject: true,
       canAddDeliverables: true,
@@ -126,9 +135,13 @@ export function defaultPermissionsForRole(role: LegacyUserRole, enterpriseRole?:
       canManageSettings: true,
     };
   }
-  if (enterpriseRole === 'Project Administrator' || enterpriseRole === 'Information Manager' || role === 'Project Manager') {
+  if (
+    enterpriseRole === 'Project Administrator' ||
+    enterpriseRole === 'Information Manager' ||
+    role === 'Project Manager'
+  ) {
     return {
-      canCreateProject: true,
+      canCreateProject: false,
       canAddDeliverables: true,
       canEditDeliverables: true,
       canDeleteDeliverables: true,
@@ -140,7 +153,7 @@ export function defaultPermissionsForRole(role: LegacyUserRole, enterpriseRole?:
     return {
       canCreateProject: false,
       canAddDeliverables: false,
-      canEditDeliverables: true,
+      canEditDeliverables: false,
       canDeleteDeliverables: false,
       canImportExport: true,
       canManageSettings: false,
@@ -170,8 +183,16 @@ export function sanitizePermissions(raw: unknown, fallbackRole: LegacyUserRole, 
   const base = defaultPermissionsForRole(fallbackRole, fallbackEnterprise);
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Record<string, unknown>;
+  const isAdmin =
+    fallbackRole === 'Administrator' ||
+    fallbackEnterprise === 'System Administrator' ||
+    fallbackEnterprise === 'Organisation Administrator';
   return {
-    canCreateProject: typeof r.canCreateProject === 'boolean' ? r.canCreateProject : base.canCreateProject,
+    canCreateProject: isAdmin
+      ? typeof r.canCreateProject === 'boolean'
+        ? r.canCreateProject
+        : base.canCreateProject
+      : false,
     canAddDeliverables: typeof r.canAddDeliverables === 'boolean' ? r.canAddDeliverables : base.canAddDeliverables,
     canEditDeliverables: typeof r.canEditDeliverables === 'boolean' ? r.canEditDeliverables : base.canEditDeliverables,
     canDeleteDeliverables: typeof r.canDeleteDeliverables === 'boolean' ? r.canDeleteDeliverables : base.canDeleteDeliverables,
@@ -201,13 +222,63 @@ export async function ensureDatabaseSeeded(env: WorkerEnv): Promise<void> {
       const adminEmail = getBootstrapAdminEmail(env);
       const adminUid = await deterministicUidForEmail(adminEmail);
       const adminKey = emailToKey(adminEmail);
+      const adminName =
+        adminEmail === DEFAULT_BOOTSTRAP_ADMIN_EMAIL
+          ? DEFAULT_BOOTSTRAP_ADMIN_NAME
+          : adminEmail.split('@')[0] || DEFAULT_BOOTSTRAP_ADMIN_NAME;
       const adminPerms = JSON.stringify(defaultPermissionsForRole('Administrator', 'System Administrator'));
 
       await env.DB.prepare(
-        `INSERT OR IGNORE INTO organisations (id, name, slug, primary_domain, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO organisations (id, name, slug, primary_domain, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           slug = excluded.slug,
+           primary_domain = excluded.primary_domain,
+           updated_at = excluded.updated_at`
       )
-        .bind(DEFAULT_ORG_ID, "Nicholas O'Dwyer", 'nicholas-odwyer', 'nodwyer.com', now, now)
+        .bind(DEFAULT_ORG_ID, DEFAULT_ORG_NAME, DEFAULT_ORG_SLUG, DEFAULT_ORG_DOMAIN, now, now)
+        .run();
+
+      const existingAdmin = await env.DB.prepare(
+        'SELECT uid FROM users WHERE LOWER(email) = ? LIMIT 1'
+      )
+        .bind(adminEmail)
+        .first<{ uid: string }>();
+      const effectiveAdminUid = existingAdmin?.uid || adminUid;
+
+      await env.DB.prepare(
+        `INSERT INTO users (
+           id, uid, org_id, email, name, role, enterprise_role, team, permissions_json,
+           email_verified, enabled, auth_provider, added_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, 'Administrator', 'System Administrator', 'Information Management', ?, 1, 1, 'cloudflare-access', ?, ?)
+         ON CONFLICT(email) DO UPDATE SET
+           org_id = excluded.org_id,
+           name = CASE
+             WHEN users.name IN ('', 'Workspace Administrator') THEN excluded.name
+             ELSE users.name
+           END,
+           role = 'Administrator',
+           enterprise_role = 'System Administrator',
+           team = CASE
+             WHEN users.team = '' THEN 'Information Management'
+             ELSE users.team
+           END,
+           permissions_json = excluded.permissions_json,
+           email_verified = 1,
+           enabled = 1,
+           updated_at = excluded.updated_at`
+      )
+        .bind(
+          adminKey,
+          effectiveAdminUid,
+          DEFAULT_ORG_ID,
+          adminEmail,
+          adminName,
+          adminPerms,
+          now,
+          now
+        )
         .run();
 
       await env.DB.prepare(
@@ -218,25 +289,7 @@ export async function ensureDatabaseSeeded(env: WorkerEnv): Promise<void> {
            webhook_url, active_cloud_server_id, custom_cloud_servers_json, updated_by_uid, updated_at
          ) VALUES (?, ?, ?, ?, 1, 60, 1, 1, 1, 'json', 1, '', 'cf-workers-primary', '[]', ?, ?)`
       )
-        .bind('default', DEFAULT_ORG_ID, 'NOD Cloudflare Workers Cluster', 'production', adminUid, now)
-        .run();
-
-      await env.DB.prepare(
-        `INSERT OR IGNORE INTO users (
-           id, uid, org_id, email, name, role, enterprise_role, team, permissions_json,
-           email_verified, enabled, auth_provider, added_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 'Administrator', 'System Administrator', 'Management', ?, 1, 1, 'cloudflare-access', ?, ?)`
-      )
-        .bind(
-          adminKey,
-          adminUid,
-          DEFAULT_ORG_ID,
-          adminEmail,
-          'Workspace Administrator',
-          adminPerms,
-          now,
-          now
-        )
+        .bind('default', DEFAULT_ORG_ID, 'NOD Cloudflare Workers Cluster', 'production', effectiveAdminUid, now)
         .run();
     })().catch((err) => {
       seededPromise = null;
@@ -262,8 +315,12 @@ interface UserRow {
 }
 
 function rowToAuthUser(row: UserRow): AuthenticatedUser {
-  const role = normalizeLegacyRole(row.role);
-  const enterpriseRole = normalizeEnterpriseRole(row.enterprise_role, role);
+  const rawRole = normalizeLegacyRole(row.role);
+  const enterpriseRole = normalizeEnterpriseRole(row.enterprise_role, rawRole);
+  const role: LegacyUserRole =
+    enterpriseRole === 'System Administrator' || enterpriseRole === 'Organisation Administrator'
+      ? 'Administrator'
+      : rawRole;
   let parsedPerms: unknown = null;
   try {
     parsedPerms = JSON.parse(row.permissions_json);
@@ -295,7 +352,11 @@ function readCookie(request: Request, cookieName: string): string {
     if (eq < 0) continue;
     const key = part.slice(0, eq).trim();
     if (key === cookieName) {
-      return decodeURIComponent(part.slice(eq + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return part.slice(eq + 1).trim();
+      }
     }
   }
   return '';
@@ -304,7 +365,7 @@ function readCookie(request: Request, cookieName: string): string {
 export interface AuthAttemptResult {
   user: AuthenticatedUser | null;
   unprovisionedEmail?: string;
-  authSource?: 'cloudflare-access' | 'bearer-session';
+  authSource?: 'cloudflare-access' | 'bearer-session' | 'session-cookie';
 }
 
 export async function authenticateRequest(
@@ -312,6 +373,8 @@ export async function authenticateRequest(
   env: WorkerEnv
 ): Promise<AuthAttemptResult> {
   await ensureDatabaseSeeded(env);
+
+  let cfUnprovisionedEmail: string | undefined;
 
   // 1. Cloudflare Access JWT (Header or CF_Authorization Cookie)
   const cfToken =
@@ -329,50 +392,53 @@ export async function authenticateRequest(
       const cleanEmail = claims.email.toLowerCase();
       const existing = await env.DB.prepare(
         `SELECT id, uid, org_id, email, name, role, enterprise_role, team, permissions_json, email_verified, enabled, auth_provider
-         FROM users WHERE email = ? LIMIT 1`
+         FROM users WHERE LOWER(email) = ? LIMIT 1`
       )
         .bind(cleanEmail)
         .first<UserRow>();
 
-      if (existing) {
-        if (!existing.enabled) {
-          return { user: null, unprovisionedEmail: cleanEmail };
-        }
+      if (existing && existing.enabled) {
         return { user: rowToAuthUser(existing), authSource: 'cloudflare-access' };
       }
-      return { user: null, unprovisionedEmail: cleanEmail };
+      cfUnprovisionedEmail = cleanEmail;
     }
   }
 
-  // 2. Application Bearer Session Token (HMAC-SHA256 verified)
+  // 2. Application Bearer Session Token or Signed HttpOnly Session Cookie (HMAC-SHA256 verified)
   const authHeader = request.headers.get('authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return { user: null };
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    return { user: null };
+  const bearerToken = authHeader.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : '';
+  const cookieToken = readCookie(request, SESSION_COOKIE_NAME);
+  const candidates: Array<{ token: string; source: 'bearer-session' | 'session-cookie' }> = [];
+  if (bearerToken) candidates.push({ token: bearerToken, source: 'bearer-session' });
+  if (cookieToken && cookieToken !== bearerToken) {
+    candidates.push({ token: cookieToken, source: 'session-cookie' });
   }
 
   const sessionSecret = getRuntimeSecret(env.CF_SESSION_SECRET);
-  const verified = await verifySessionToken(token, sessionSecret);
-  if (!verified?.email) {
-    return { user: null };
+  for (const candidate of candidates) {
+    const verified = await verifySessionToken(candidate.token, sessionSecret);
+    if (!verified?.email || !verified.uid) continue;
+
+    const cleanEmail = verified.email.toLowerCase();
+    const row = await env.DB.prepare(
+      `SELECT id, uid, org_id, email, name, role, enterprise_role, team, permissions_json, email_verified, enabled, auth_provider
+       FROM users WHERE LOWER(email) = ? LIMIT 1`
+    )
+      .bind(cleanEmail)
+      .first<UserRow>();
+
+    if (row && row.enabled && row.uid === verified.uid) {
+      return { user: rowToAuthUser(row), authSource: candidate.source };
+    }
   }
 
-  const cleanEmail = verified.email.toLowerCase();
-  const row = await env.DB.prepare(
-    `SELECT id, uid, org_id, email, name, role, enterprise_role, team, permissions_json, email_verified, enabled, auth_provider
-     FROM users WHERE email = ? LIMIT 1`
-  )
-    .bind(cleanEmail)
-    .first<UserRow>();
-
-  if (!row || !row.enabled) {
-    return { user: null, unprovisionedEmail: cleanEmail };
+  if (cfUnprovisionedEmail) {
+    return { user: null, unprovisionedEmail: cfUnprovisionedEmail };
   }
 
-  return { user: rowToAuthUser(row), authSource: 'bearer-session' };
+  return { user: null };
 }
 
 export function isGlobalAdminUser(user: AuthenticatedUser): boolean {
@@ -413,9 +479,9 @@ export async function getProjectAccess(
   const memberRow = await db
     .prepare(
       `SELECT role, enterprise_role, enabled, is_project_manager, permissions_json
-       FROM project_members WHERE project_id = ? AND user_email = ? LIMIT 1`
+       FROM project_members WHERE project_id = ? AND LOWER(user_email) = ? LIMIT 1`
     )
-    .bind(projectId, user.email)
+    .bind(projectId, user.email.toLowerCase())
     .first<{
       role: string;
       enterprise_role: string;

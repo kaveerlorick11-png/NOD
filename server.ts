@@ -77,10 +77,14 @@ function buildWorkerEnv(): WorkerEnv {
   const dataRoot = path.resolve(process.cwd(), '.nod-cf-data');
   const sqlitePath = path.join(dataRoot, 'information-management-db.sqlite');
   const r2Dir = path.join(dataRoot, 'r2-information-management-files');
-  const migrationSql = fsSync.readFileSync(
-    path.resolve(process.cwd(), 'migrations', '0001_initial_schema.sql'),
-    'utf8'
-  );
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+  const migrationFiles = fsSync
+    .readdirSync(migrationsDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+  const migrationSql = migrationFiles
+    .map((file) => fsSync.readFileSync(path.join(migrationsDir, file), 'utf8'))
+    .join('\n;\n');
 
   return {
     DB: createNodeD1Database(sqlitePath, migrationSql),

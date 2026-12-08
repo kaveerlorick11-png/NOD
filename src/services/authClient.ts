@@ -13,6 +13,7 @@ export function isNonGoogleEmail(email: string): boolean {
 }
 
 export interface SessionUser {
+  id?: string;
   uid: string;
   email: string;
   displayName: string;
@@ -71,6 +72,9 @@ export async function authorizedFetch(
   const headers = new Headers(init.headers || {});
   if (inMemoryBearerToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${inMemoryBearerToken}`);
+  }
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'XMLHttpRequest');
   }
   return fetch(input, {
     ...init,

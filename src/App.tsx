@@ -45,6 +45,7 @@ import {
   ensureCodeLists,
   exportToCSV,
   exportToExcel,
+  isWorkspaceAdminRole,
   parseSpreadsheetImport,
 } from './utils/helpers';
 import { verifyDeliverablesAgainstCde } from './utils/cdeVerification';
@@ -324,18 +325,24 @@ export default function App() {
     const matched = users.find((u) => u.email === userEmail);
     if (matched) return matched;
     if (sessionMember) return sessionMember;
+    const fallbackRole = sessionUser?.role || 'Viewer';
+    const fallbackEnterpriseRole = sessionUser?.enterpriseRole;
     return {
-      id: userEmail || 'user',
+      id: sessionUser?.id || userEmail || 'user',
       uid: sessionUser?.uid || '',
+      orgId: sessionUser?.orgId,
       name: sessionUser?.displayName || userEmail || 'Workspace User',
       email: userEmail,
-      role: 'Viewer',
-      permissions: defaultPermissionsForRole('Viewer'),
+      role: fallbackRole,
+      enterpriseRole: fallbackEnterpriseRole,
+      permissions:
+        sessionUser?.permissions ||
+        defaultPermissionsForRole(fallbackRole, fallbackEnterpriseRole),
       addedAt: new Date().toISOString(),
     };
   }, [users, userEmail, sessionMember, sessionUser]);
 
-  const isAdmin = activeUser.role === 'Administrator';
+  const isAdmin = isWorkspaceAdminRole(activeUser.role, activeUser.enterpriseRole);
   const workspacePerms = activeUser.permissions;
   const currentUser = activeUser.email || activeUser.name;
 
@@ -1026,7 +1033,9 @@ export default function App() {
     permissions: UserPermissions;
     assignedProjectIds?: string[];
   }) => {
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      throw new Error('Administrator privileges are required to add workspace members.');
+    }
     return await addSharedWorkspaceMember({
       name: newUser.name,
       email: newUser.email,
@@ -1046,23 +1055,26 @@ export default function App() {
     enterpriseRole?: EnterpriseRole
   ) => {
     if (!isAdmin) return;
-    const adminCount = users.filter((u) => u.role === 'Administrator').length;
+    const adminCount = users.filter((u) =>
+      isWorkspaceAdminRole(u.role, u.enterpriseRole)
+    ).length;
     const target = users.find((u) => u.id === userId);
     if (
       target &&
-      target.role === 'Administrator' &&
-      role !== 'Administrator' &&
+      isWorkspaceAdminRole(target.role, target.enterpriseRole) &&
+      !isWorkspaceAdminRole(role, enterpriseRole) &&
       adminCount <= 1
     ) {
       return;
     }
+    const nextEnterpriseRole = enterpriseRole || target?.enterpriseRole;
     try {
       await updateSharedWorkspaceMemberRole({
         memberId: userId,
         email: target?.email || '',
         role,
-        enterpriseRole: enterpriseRole || target?.enterpriseRole,
-        permissions: defaultPermissionsForRole(role),
+        enterpriseRole: nextEnterpriseRole,
+        permissions: defaultPermissionsForRole(role, nextEnterpriseRole),
         projects: rawProjects,
       });
     } catch (err: unknown) {

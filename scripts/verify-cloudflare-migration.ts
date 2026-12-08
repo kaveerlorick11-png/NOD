@@ -46,11 +46,14 @@ async function apiJson(
   options: {
     method?: string;
     token?: string;
+    cookie?: string;
+    headers?: Record<string, string>;
     body?: unknown;
   } = {}
 ): Promise<{ status: number; data: Record<string, unknown>; response: Response }> {
-  const headers = new Headers();
+  const headers = new Headers(options.headers || {});
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`);
+  if (options.cookie) headers.set('Cookie', options.cookie);
   let body: BodyInit | undefined;
   if (options.body !== undefined) {
     headers.set('Content-Type', 'application/json');
@@ -79,10 +82,14 @@ async function runVerification() {
   const sqlOutPath = path.join(tmpRoot, 'migrated.sql');
 
   try {
-    const migrationSql = await fs.readFile(
-      path.resolve(process.cwd(), 'migrations', '0001_initial_schema.sql'),
-      'utf8'
+    const migrationsDir = path.resolve(process.cwd(), 'migrations');
+    const migrationFiles = (await fs.readdir(migrationsDir))
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    const sqlChunks = await Promise.all(
+      migrationFiles.map((file) => fs.readFile(path.join(migrationsDir, file), 'utf8'))
     );
+    const migrationSql = sqlChunks.join('\n\n');
 
     const db = createNodeD1Database(sqlitePath, migrationSql);
     const bucket = createNodeR2Bucket(r2Dir);
@@ -96,7 +103,7 @@ async function runVerification() {
       CF_SECRET_ENCRYPTION_KEY: 'verify-encryption-secret-32-chars-minimum',
     };
 
-    // 1. Verify schema tables exist
+    // 1. Verify schema tables & initial org_nod + System Administrator seed exist
     const tablesRes = await db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all<{ name: string }>();
@@ -104,7 +111,54 @@ async function runVerification() {
     for (const tbl of EXPECTED_TABLES) {
       assert.ok(tableNames.has(tbl), `Missing expected D1 table: ${tbl}`);
     }
-    console.log(`[PASS] Schema verified (${EXPECTED_TABLES.length} tables present)`);
+
+    const seededOrg = await db
+      .prepare('SELECT id, name, slug, primary_domain FROM organisations WHERE id = ?')
+      .bind('org_nod')
+      .first<{ id: string; name: string; slug: string; primary_domain: string }>();
+    assert.equal(seededOrg?.id, 'org_nod');
+    assert.equal(seededOrg?.name, "Nicholas O'Dwyer Ltd");
+    assert.equal(seededOrg?.slug, 'nod');
+    assert.equal(seededOrg?.primary_domain, 'nodwyer.com');
+
+    const seededAdmin = await db
+      .prepare(
+        'SELECT id, uid, org_id, email, name, role, enterprise_role, enabled, permissions_json FROM users WHERE LOWER(email) = ?'
+      )
+      .bind('kaveerlorick11@gmail.com')
+      .first<{
+        id: string;
+        uid: string;
+        org_id: string;
+        email: string;
+        name: string;
+        role: string;
+        enterprise_role: string;
+        enabled: number;
+        permissions_json: string;
+      }>();
+    assert.equal(seededAdmin?.id, 'kaveerlorick11_gmail_com');
+    assert.equal(seededAdmin?.uid, 'usr_416de0efa6fa225a2f483dab');
+    assert.equal(seededAdmin?.org_id, 'org_nod');
+    assert.equal(seededAdmin?.name, 'Kaveer Lorick');
+    assert.equal(seededAdmin?.role, 'Administrator');
+    assert.equal(seededAdmin?.enterprise_role, 'System Administrator');
+    assert.equal(seededAdmin?.enabled, 1);
+    const parsedAdminPerms = JSON.parse(seededAdmin?.permissions_json || '{}') as Record<
+      string,
+      boolean
+    >;
+    assert.deepEqual(parsedAdminPerms, {
+      canCreateProject: true,
+      canAddDeliverables: true,
+      canEditDeliverables: true,
+      canDeleteDeliverables: true,
+      canImportExport: true,
+      canManageSettings: true,
+    });
+    console.log(
+      `[PASS] Schema (${EXPECTED_TABLES.length} tables) + org_nod + System Administrator seed verified`
+    );
 
     // 2. Health endpoint & unauthenticated fail-closed check
     const health = await apiJson(env, '/api/health');
@@ -147,7 +201,38 @@ async function runVerification() {
     });
     assert.equal(goodLogin.status, 200);
     const adminToken = String(goodLogin.data.token);
-    console.log('[PASS] PBKDF2 registration, login, and fail-closed invite enforcement');
+    const loginUser = goodLogin.data.user as Record<string, unknown>;
+    assert.equal(loginUser.uid, 'usr_416de0efa6fa225a2f483dab');
+    assert.equal(loginUser.orgId, 'org_nod');
+    assert.equal(loginUser.role, 'Administrator');
+    assert.equal(loginUser.enterpriseRole, 'System Administrator');
+
+    const setCookieHeader = goodLogin.response.headers.get('set-cookie') || '';
+    const sessionCookieMatch = setCookieHeader.match(/NOD_SESSION=([^;]+)/);
+    assert.ok(sessionCookieMatch, 'Login response should issue NOD_SESSION HttpOnly cookie');
+    const adminSessionCookie = `NOD_SESSION=${sessionCookieMatch[1]}`;
+
+    // Verify simulated page refresh via NOD_SESSION cookie only (no Bearer header)
+    const refreshSession = await apiJson(env, '/api/auth/session', {
+      method: 'GET',
+      cookie: adminSessionCookie,
+    });
+    assert.equal(refreshSession.status, 200);
+    assert.equal(refreshSession.data.authenticated, true);
+    assert.equal(
+      (refreshSession.data.user as Record<string, unknown>).uid,
+      'usr_416de0efa6fa225a2f483dab'
+    );
+
+    // Cookie-authenticated mutation without Origin/X-Requested-With must be rejected (403 CSRF check)
+    const csrfBlocked = await apiJson(env, '/api/workspace/members', {
+      method: 'POST',
+      cookie: adminSessionCookie,
+      headers: { Origin: 'https://evil.example.com' },
+      body: { email: 'csrf@nodwyer.com', name: 'Blocked', role: 'Viewer' },
+    });
+    assert.equal(csrfBlocked.status, 403);
+    console.log('[PASS] PBKDF2 registration, login, D1 UID match, cookie refresh, & CSRF protection');
 
     // 5. Create Project, Add/Edit Deliverables, CSV Import with leading zeros
     const projCreate = await apiJson(env, '/api/projects', {
@@ -325,7 +410,7 @@ async function runVerification() {
     );
     assert.equal(await authFileReqV2.text(), 'PDF-MOCK-DRAWING-CONTENT-V2');
 
-    // 7. 7-Role RBAC & Non-member isolation checks
+    // 7. 7-Role RBAC, Member Provisioning with assignedProjectIds & Non-member isolation checks
     const inviteViewer = await apiJson(env, '/api/workspace/members', {
       method: 'POST',
       token: adminToken,
@@ -333,6 +418,7 @@ async function runVerification() {
         email: 'viewer@nodwyer.com',
         name: 'Read Only Reviewer',
         enterpriseRole: 'Read-only User',
+        assignedProjectIds: [],
       },
     });
     assert.equal(inviteViewer.status, 200);
@@ -343,6 +429,61 @@ async function runVerification() {
     });
     assert.equal(viewerReg.status, 200);
     const viewerToken = String(viewerReg.data.token);
+
+    // Non-admin cannot add workspace members (403)
+    const nonAdminInvite = await apiJson(env, '/api/workspace/members', {
+      method: 'POST',
+      token: viewerToken,
+      body: { email: 'unauthorised@nodwyer.com', name: 'Should Fail', role: 'Contributor' },
+    });
+    assert.equal(nonAdminInvite.status, 403);
+
+    // Admin provisioning a Project Manager with atomic assignedProjectIds persists cleanly in D1
+    const invitePm = await apiJson(env, '/api/workspace/members', {
+      method: 'POST',
+      cookie: adminSessionCookie,
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: {
+        email: 'pm.lead@nodwyer.com',
+        name: 'Project Lead',
+        role: 'Project Manager',
+        enterpriseRole: 'Information Manager',
+        assignedProjectIds: ['proj_verify_1'],
+      },
+    });
+    assert.equal(invitePm.status, 200);
+
+    const pmReg = await apiJson(env, '/api/auth/register', {
+      method: 'POST',
+      body: { email: 'pm.lead@nodwyer.com', password: 'PmPassword!2026' },
+    });
+    assert.equal(pmReg.status, 200);
+    const pmToken = String(pmReg.data.token);
+
+    // Project Manager still gets 403 for global workspace member creation
+    const pmWorkspaceInviteBlocked = await apiJson(env, '/api/workspace/members', {
+      method: 'POST',
+      token: pmToken,
+      body: { email: 'another@nodwyer.com', name: 'Another', role: 'Contributor' },
+    });
+    assert.equal(pmWorkspaceInviteBlocked.status, 403);
+
+    // Project Manager cannot escalate a member to Administrator via project member endpoint
+    const pmEscalateBlocked = await apiJson(
+      env,
+      '/api/projects/proj_verify_1/members/viewer_nodwyer_com',
+      {
+        method: 'PUT',
+        token: pmToken,
+        body: {
+          email: 'viewer@nodwyer.com',
+          enabled: true,
+          role: 'Administrator',
+          enterpriseRole: 'System Administrator',
+        },
+      }
+    );
+    assert.equal(pmEscalateBlocked.status, 403);
 
     // Non-member cannot download project file or access project deliverables (403)
     const nonMemberFile = await handleApiRequest(
